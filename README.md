@@ -118,7 +118,7 @@ Tipos de efecto soportados por el motor:
 | `loseItem` | Pierde su arma u objeto | — |
 | `gainWeapon` | Recibe el suministro indicado si está libre | id de suministro (1-6) |
 | `damageOthersInRing` | Hiere a todos los demás de su anillo | — |
-| `volcano` | Mueren los jugadores en sectores impares (1..24) | — |
+| `volcano` | Sortea pares o impares (1..24); mueren los jugadores en esos sectores | — |
 | `beastAttack` | d6 + arma contra d6 de la bestia; si no lo supera, herido | — |
 | `poisonFog` | Huye con un movimiento; si acaba en la zona, muere | — |
 | `zoneSkip` | Él y los jugadores de su zona pierden el siguiente turno | — |

@@ -195,7 +195,7 @@ Los mazos se barajan al empezar; cuando uno se agota, se vuelve a barajar su des
 | Copias | Carta | Qué pasa |
 |--------|-------|----------|
 | 10 | **Nada** | Te libras esta vez. |
-| 1 | **El volcán hizo erupción** | Mueren todos los tributos que estén en una casilla impar. |
+| 1 | **El volcán hizo erupción** | Se sortea al azar **pares o impares**: mueren todos los tributos que estén en esas casillas. |
 | 1 | **Unas ardillas carnívoras te atacan** | Ataque de bestia (ver abajo). |
 | 1 | **Unos flamencos de pico filoso te atacan** | Ataque de bestia (ver abajo). |
 | 1 | **Niebla venenosa se expande** (Zona) | Lanzas los dados y huyes con un movimiento normal. Si terminas dentro de la zona, mueres. |
@@ -203,7 +203,7 @@ Los mazos se barajan al empezar; cuando uno se agota, se vuelve a barajar su des
 
 **Ataque de bestia**: lanzas 1 dado y le sumas el ataque base de tu arma. La bestia lanza 1 dado. Si tu número **supera** al de la bestia, te libras; si no, quedas **herido** (y si ya lo estabas, mueres). Ejemplo: con Hacha (3) sacas un 2 → 5; la bestia saca 5 → no la superas, quedas herido.
 
-**Casillas impares (provisional)**: los sectores se cuentan del 1 al 24 y cuenta el número de sector, sea cual sea el anillo (también el anillo de inicio). La Cornucopia no tiene sector, así que quien esté allí se salva del volcán.
+**Casillas pares e impares (provisional)**: el volcán sortea al azar si arrasa las casillas pares o las impares. Los sectores se cuentan del 1 al 24 y cuenta el número de sector, sea cual sea el anillo (también el anillo de inicio). La Cornucopia no tiene sector, así que quien esté allí se salva del volcán.
 
 **Zona (provisional)**: tu zona son los 7 sectores formados por el tuyo y los 3 de cada lado, en todos los anillos. Si estás en la Cornucopia, tu zona es la Cornucopia más los anillos 1 a 3. En la niebla venenosa, los demás tributos que estén dentro de la zona no se ven afectados (provisional).
 

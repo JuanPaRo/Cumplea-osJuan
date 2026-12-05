@@ -728,13 +728,17 @@ function applyEffect(s, p, card, events, rng) {
       return false;
 
     case 'volcano': {
+      // Se elige al azar si la lava cubre los sectores pares o los impares (numeración 1..24).
+      const parity = rng() < 0.5 ? 'odd' : 'even';
+      const want = parity === 'odd' ? 1 : 0;
+      const word = parity === 'odd' ? 'impares' : 'pares';
       const victims = s.players
-        .filter((o) => o.status !== 'dead' && o.ring !== 0 && (o.sector + 1) % 2 === 1)
+        .filter((o) => o.status !== 'dead' && o.ring !== 0 && (o.sector + 1) % 2 === want)
         .map((o) => o.id);
-      events.push({ type: 'volcano', victims });
+      events.push({ type: 'volcano', victims, parity });
       log(s, events, victims.length
-        ? '¡El volcán entra en erupción! La lava cubre los sectores impares.'
-        : '¡El volcán entra en erupción! Por suerte nadie está en un sector impar.');
+        ? `¡El volcán entra en erupción! La lava cubre los sectores ${word}.`
+        : `¡El volcán entra en erupción! La lava cubre los sectores ${word}, pero nadie estaba allí.`);
       for (const id of victims) {
         killPlayer(s, byId(s, id), 'erupción del volcán', events);
         if (s.phase !== 'playing') return false;

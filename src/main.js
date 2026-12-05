@@ -340,7 +340,8 @@ function eventToast(ev, prev, next) {
     case 'phase': toast(ev.isNight ? '🌙 Cae la noche: nadie se mueve (salvo con café)' : '☀ Amanece en la arena', ev.isNight ? 'night' : 'gold', 4200); break;
     case 'volcano': {
       const v = (ev.victims || []).map(name);
-      toast(v.length ? `🌋 ¡Erupción! La lava arrasa los sectores impares: ${v.join(', ')}` : '🌋 ¡Erupción! Nadie estaba en un sector impar', 'bad', 5500);
+      const w = ev.parity === 'even' ? 'pares' : 'impares';
+      toast(v.length ? `🌋 ¡Erupción! La lava arrasa los sectores ${w}: ${v.join(', ')}` : `🌋 ¡Erupción en los sectores ${w}! Nadie estaba allí`, 'bad', 5500);
       break;
     }
     case 'zone':

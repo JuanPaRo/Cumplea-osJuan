@@ -396,12 +396,12 @@ test('al agotarse un mazo se rebaraja el descarte', () => {
   assert.deepEqual(r.state.discard.challenge, [NOTHING]);
 });
 
-function drawWith(s, challenge, reward = NOTHING, sponsor = []) {
+function drawWith(s, challenge, reward = NOTHING, sponsor = [], rng) {
   setDecks(s, [challenge], [reward], sponsor);
-  return act(s, { type: 'DRAW_CARDS' });
+  return act(s, { type: 'DRAW_CARDS' }, rng);
 }
 
-test('carta volcán: mueren los de sector impar (1..24); la cornucopia a salvo', () => {
+test('carta volcán (sorteo impar): mueren los de sector impar (1..24); la cornucopia a salvo', () => {
   let s = newGame(4);
   place(s, 0, 8, 1);  // sector 2 → par → vive
   place(s, 1, 9, 0);  // sector 1 → impar → muere
@@ -415,6 +415,22 @@ test('carta volcán: mueren los de sector impar (1..24); la cornucopia a salvo',
   assert.equal(r.state.players[1].status, 'dead');
   assert.equal(r.state.players[3].status, 'dead');
   assert.equal(r.state.players[0].status, 'active');
+  assert.equal(r.state.players[2].status, 'active');
+});
+
+test('carta volcán (sorteo par): mueren los de sector par (1..24)', () => {
+  let s = newGame(4);
+  place(s, 0, 8, 1);  // sector 2 → par → muere
+  place(s, 1, 9, 0);  // sector 1 → impar → vive
+  place(s, 2, 0, null); // cornucopia → a salvo
+  place(s, 3, 12, 5); // sector 6 → par → muere
+  s = activeTurnToCards(s, [1, 2]);
+  s.players[0].ring = 8; s.players[0].sector = 1;
+  const r = drawWith(s, cardOf('volcano'), NOTHING, [], () => 0.9);
+  const v = r.events.find((e) => e.type === 'volcano');
+  assert.equal(v.parity, 'even');
+  assert.deepEqual(v.victims.sort(), ['p0', 'p3']);
+  assert.equal(r.state.players[1].status, 'active');
   assert.equal(r.state.players[2].status, 'active');
 });
 

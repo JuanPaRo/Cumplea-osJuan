@@ -16,7 +16,7 @@ Usa esta plantilla para enviar o modificar las cartas del juego. Ya está **rell
 | id | copias | título | texto | efecto | valor |
 |----|--------|--------|-------|--------|-------|
 | C01 | 10 | Nada | Te libras esta vez. | nothing | |
-| C02 | 1 | El volcán hizo erupción | Los jugadores en casillas impares mueren. | volcano | |
+| C02 | 1 | El volcán hizo erupción | Se sortea pares o impares; mueren los jugadores en esas casillas. | volcano | |
 | C03 | 1 | Unas ardillas carnívoras te atacan | Lanza un dado y suma tu arma; si no superas el dado de la bestia, quedas herido. | beastAttack | |
 | C04 | 1 | Unos flamencos de pico filoso te atacan | Lanza un dado y suma tu arma; si no superas el dado de la bestia, quedas herido. | beastAttack | |
 | C05 | 1 | Niebla venenosa se expande | Zona. Lanza los dados y huye; si terminas dentro de la zona, mueres. | poisonFog | |
@@ -47,7 +47,7 @@ Usa esta plantilla para enviar o modificar las cartas del juego. Ya está **rell
 
 Estas reglas se han interpretado provisionalmente. Indica si son correctas o cómo deberían funcionar:
 
-- **Casillas impares** (volcán): ahora se cuenta el número de sector del 1 al 24, en cualquier anillo; la Cornucopia está a salvo. ¿Correcto?
+- **Casillas pares/impares** (volcán, sorteo al azar):  se cuenta el número de sector del 1 al 24, en cualquier anillo; la Cornucopia está a salvo. ¿Correcto?
 - **Zona** (niebla, aves imitadoras): ahora son 7 sectores (el tuyo y 3 a cada lado) en todos los anillos; desde la Cornucopia, la Cornucopia y los anillos 1 a 3. ¿Correcto?
 - **Niebla venenosa**: ¿afecta también a los demás jugadores que estén en la zona? Ahora no.
 - Respuestas / comentarios:
@@ -72,7 +72,7 @@ Estas reglas se han interpretado provisionalmente. Indica si son correctas o có
 | loseItem | Pierdes tu arma u objeto | No |
 | gainWeapon | Recibes un suministro de la Cornucopia, si está libre | Sí (nº de suministro 1-6) |
 | damageOthersInRing | Hiere a todos los demás de tu anillo | No |
-| volcano | Mueren los jugadores en casillas impares | No |
+| volcano | Sortea pares o impares; mueren los jugadores en esas casillas | No |
 | beastAttack | Una bestia te ataca (dado + arma contra dado) | No |
 | poisonFog | Huyes de la zona o mueres | No |
 | zoneSkip | Tú y tu zona perdéis el siguiente turno | No |

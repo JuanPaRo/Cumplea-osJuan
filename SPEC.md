@@ -136,7 +136,7 @@ Mazos (el número = copias en el mazo). Se barajan; al agotarse se rebaraja el d
 
 ### Castigo (15 cartas)
 - 10× **Nada** — `nothing`.
-- 1× **El volcán hizo erupción** — los jugadores en casillas impares mueren. `volcano`.
+- 1× **El volcán hizo erupción** — se sortea al azar pares o impares y mueren los jugadores en esas casillas (decisión del diseñador). `volcano`, evento `{type:'volcano', victims, parity:'odd'|'even'}`.
   Interpretación provisional: sectores numerados 1..24 para el jugador (sector+1); mueren quienes estén en sector impar
   (la cornucopia y el anillo de inicio cuentan igual, por su sector; la cornucopia no tiene sector → a salvo).
 - 1× **Unas ardillas carnívoras te atacan** — `beastAttack`: tu número N (d6 + ataque base de tu arma) debe superar un dado (d6) de la bestia; si no, quedas **herido** (si ya lo estabas, mueres).

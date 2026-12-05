@@ -20,7 +20,7 @@ const TEMPLATES = {
   challenge: [
     [10, 'Nada', 'Por esta vez, la arena te deja en paz.', { type: 'nothing' }, 'castigo-nada'],
     [1, 'El volcán hizo erupción',
-      'La lava cubre las casillas impares: los tributos en un sector impar mueren (la cornucopia está a salvo).',
+      'Se sortea al azar si la lava cubre las casillas pares o las impares: los tributos en esos sectores mueren (la cornucopia está a salvo).',
       { type: 'volcano' }, 'castigo-volcan'],
     [1, 'Unas ardillas carnívoras te atacan',
       'Tira un dado y suma el ataque de tu arma: debes superar el dado de la bestia o quedarás herido.',

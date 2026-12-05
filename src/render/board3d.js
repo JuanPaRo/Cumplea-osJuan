@@ -1194,9 +1194,9 @@ export function createBoard3D(container, options = {}) {
   }
 
   async function animVolcano(ev, rest) {
-    // Casillas "impares" para el jugador: número 1..24 = sector+1 impar → índice de sector par.
+    // parity 'odd': números 1..24 impares → índice de sector par; 'even': índice impar.
     const sectors = [];
-    for (let s = 0; s < SECTORS; s += 2) sectors.push(s);
+    for (let s = ev.parity === 'even' ? 1 : 0; s < SECTORS; s += 2) sectors.push(s);
     const keys = zoneCells(sectors, [1, RINGS]);
     const ov = overlayFor(keys, 0xff3a00);
     const lavaA = new THREE.Color(0xff2a00), lavaB = new THREE.Color(0xffa31a);
