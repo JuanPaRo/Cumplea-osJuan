@@ -362,7 +362,8 @@ export function createBoard3D(container, options = {}) {
   bank.rotation.x = -Math.PI / 2; bank.position.y = 0.03; bank.receiveShadow = true;
   scene.add(bank);
 
-  scene.add(makeTrees(mobile ? 160 : 260, MOAT_OUT + 2, 75));
+  const trees = makeTrees(mobile ? 160 : 260, MOAT_OUT + 2, 75);
+  scene.add(trees);
   scene.add(makeRocks(70, MOAT_OUT + 1, 60));
   const mountains = makeMountains(16, 150, 200);
   scene.add(mountains);
@@ -479,6 +480,7 @@ export function createBoard3D(container, options = {}) {
     scene.add(m);
   }
 
+  const cellDecor = [];
   // Pequeña decoración en las casillas (matas y piedras en las esquinas)
   {
     const r = rng(99);
@@ -519,6 +521,7 @@ export function createBoard3D(container, options = {}) {
     bushes.count = nb; pebbles.count = np;
     bushes.castShadow = pebbles.castShadow = true;
     scene.add(bushes, pebbles);
+    cellDecor.push(bushes, pebbles);
   }
 
   // ---------- Cornucopia ----------
@@ -1381,10 +1384,12 @@ export function createBoard3D(container, options = {}) {
   let elapsed = 0;
   const shakeOff = new THREE.Vector3();
   function frame() {
-    const dt = Math.min(clock.getDelta(), 0.1);
+    // Tiempo real: las animaciones duran lo mismo a cualquier fps (los saltos de fotograma se absorben).
+    const dt = Math.min(clock.getDelta(), 1);
     elapsed += dt;
     tweens.update(dt);
     fx.update(dt);
+    adaptQuality(dt);
 
     // Restringe el objetivo de la cámara al área del tablero
     const t = controls.target;
@@ -1420,7 +1425,7 @@ export function createBoard3D(container, options = {}) {
       {
         // Tamaño de etiqueta: crece con la distancia (legible de lejos) con límites.
         const d = camera.position.distanceTo(pc.group.position);
-        const lh = THREE.MathUtils.clamp(d * 0.021, 0.3, 0.68) / (pc.group.scale.x || 1);
+        const lh = THREE.MathUtils.clamp(d * 0.021, 0.3, 0.68 * fogScale) / (pc.group.scale.x || 1);
         const s = 0.75 + 0.25 * ease.outBack(pc.iconPop);
         pc.label.scale.set(lh * pc.labelAspect * s, lh * s, 1);
       }
@@ -1464,11 +1469,46 @@ export function createBoard3D(container, options = {}) {
   }
   document.addEventListener('visibilitychange', onVisibility);
 
+  // ---------- Calidad adaptativa ----------
+  // options.quality: 'auto' (por defecto) | 'high' | 'low'. En 'auto', si la media de fps < 25 durante 2 s, baja a 'low'.
+  let quality = 'high';
+  let qAcc = 0, qFrames = 0, qWarm = 0;
+  function setQuality(q) {
+    if (q === quality) return;
+    quality = q;
+    const low = q === 'low';
+    renderer.setPixelRatio(low ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+    resize();
+    renderer.shadowMap.enabled = !low;
+    sun.castShadow = !low;
+    scene.traverse((o) => {
+      const ms = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
+      for (const m of ms) m.needsUpdate = true;
+    });
+    for (const d of cellDecor) d.visible = !low;
+    for (const im of trees.children) {
+      if (im.userData.fullCount == null) im.userData.fullCount = im.count;
+      im.count = low ? Math.floor(im.userData.fullCount * 0.4) : im.userData.fullCount;
+    }
+    fx.particleScale = low ? 0.4 : 1;
+  }
+  function adaptQuality(dt) {
+    if ((options.quality || 'auto') !== 'auto' || quality === 'low' || document.hidden) return;
+    qWarm += dt;
+    if (qWarm < 2.5) return; // ignora la compilación inicial de shaders
+    qAcc += dt; qFrames++;
+    if (qAcc >= 2) {
+      const fps = qFrames / qAcc;
+      qAcc = 0; qFrames = 0;
+      if (fps < 25) { console.info(`[board3d] ${fps.toFixed(1)} fps: calidad reducida`); setQuality('low'); }
+    }
+  }
+
   // ---------- Tamaño ----------
   function resize() {
     const w = container.clientWidth || window.innerWidth;
     const h = container.clientHeight || window.innerHeight;
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setPixelRatio(quality === 'low' ? 1 : Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
     // En pantallas verticales alejamos la cámara para que quepa el tablero a lo ancho
@@ -1476,7 +1516,9 @@ export function createBoard3D(container, options = {}) {
     camera.fov = aspect < 0.8 ? 50 : 45;
     camera.updateProjectionMatrix();
     const homeK = aspect < 1.25 ? Math.max(1, Math.min(2.3, 1.25 / Math.max(aspect, 0.3) * 0.85)) : 1;
-    HOME_POS.copy(HOME_BASE).multiplyScalar(homeK);
+    // En vertical, vista más cenital (el tablero ocupa mejor la pantalla alta)
+    if (aspect < 1) HOME_POS.set(0, 44, 15).normalize().multiplyScalar(HOME_BASE.length() * homeK * 0.92);
+    else HOME_POS.copy(HOME_BASE).multiplyScalar(homeK);
     fogScale = homeK;
     applyNight(nightK);
     if (!userMovedCamera && camTweenId === 0) camera.position.copy(HOME_POS);
@@ -1485,6 +1527,7 @@ export function createBoard3D(container, options = {}) {
   if (ro) ro.observe(container); else window.addEventListener('resize', resize);
   resize();
   applyNight(0);
+  if (options.quality === 'low') setQuality('low');
 
   function dispose() {
     disposed = true;
@@ -1532,6 +1575,8 @@ export function createBoard3D(container, options = {}) {
       return { x: (v.x + 1) / 2 * rect.width, y: (1 - v.y) / 2 * rect.height };
     },
     resize,
+    setQuality,
+    get quality() { return quality; },
     setAnimationSpeed(k) { tweens.speed = Math.max(0.1, Number(k) || 1); },
     setNight(isNight, animate = false) { return animate ? animPhase({ isNight }) : applyNight(isNight ? 1 : 0); },
     get scene() { return scene; },

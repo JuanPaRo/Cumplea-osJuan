@@ -79,7 +79,7 @@ export class FX {
 
   /** Partículas: opts { pos, count, speed, colors:[hex], size, life, gravity, up, spread, blending } */
   burst(opts) {
-    const n = opts.count ?? 40;
+    const n = Math.max(1, Math.round((opts.count ?? 40) * (this.particleScale ?? 1)));
     const life = opts.life ?? 1;
     const geo = new THREE.BufferGeometry();
     const pos = new Float32Array(n * 3), col = new Float32Array(n * 3), vel = new Float32Array(n * 3);
@@ -112,9 +112,10 @@ export class FX {
     this.items.push({
       obj: pts, age: 0, life,
       update: (dt, k) => {
+        const dk = Math.pow(drag, dt * 60);
         for (let i = 0; i < n; i++) {
           vel[i * 3 + 1] -= g * dt;
-          vel[i * 3] *= drag; vel[i * 3 + 2] *= drag;
+          vel[i * 3] *= dk; vel[i * 3 + 2] *= dk;
           pos[i * 3] += vel[i * 3] * dt;
           pos[i * 3 + 1] += vel[i * 3 + 1] * dt;
           pos[i * 3 + 2] += vel[i * 3 + 2] * dt;
@@ -149,7 +150,8 @@ export class FX {
   }
 
   /** Confeti cayendo sobre `center` durante `life` segundos. */
-  confetti(center, { count = 260, life = 6, radius = 6, height = 9 } = {}) {
+  confetti(center, { count: count0 = 260, life = 6, radius = 6, height = 9 } = {}) {
+    const count = Math.max(20, Math.round(count0 * (this.particleScale ?? 1)));
     const geo = new THREE.PlaneGeometry(0.14, 0.22);
     const mat = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, transparent: true });
     const im = new THREE.InstancedMesh(geo, mat, count);
