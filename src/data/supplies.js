@@ -1,0 +1,22 @@
+// Suministros de la cornucopia (PROVISIONALES). n = valor del dado.
+export const SUPPLIES = {
+  1: { id: 1, name: 'Cuchillo', type: 'weapon', atk: 2 },
+  2: { id: 2, name: 'Hacha', type: 'weapon', atk: 3 },
+  3: { id: 3, name: 'Lanza', type: 'weapon', atk: 3 },
+  4: { id: 4, name: 'Arco', type: 'weapon', atk: 4 },
+  5: { id: 5, name: 'Botiquín', type: 'medicine', atk: 0 },
+  6: { id: 6, name: 'Espada', type: 'weapon', atk: 5 },
+};
+
+export const SUPPLY_IDS = [1, 2, 3, 4, 5, 6];
+
+/** Ataque base de un arma (null → sin arma → 0). */
+export function weaponAtk(weaponId) {
+  if (weaponId == null) return 0;
+  const s = SUPPLIES[weaponId];
+  return s && s.type === 'weapon' ? s.atk : 0;
+}
+
+export function supplyName(id) {
+  return SUPPLIES[id] ? SUPPLIES[id].name : 'nada';
+}

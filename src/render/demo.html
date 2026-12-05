@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Demo del tablero 3D — Arena de la Cornucopia</title>
+<script type="importmap">
+{ "imports": { "three": "../../vendor/three.module.js", "three/addons/": "../../vendor/addons/" } }
+</script>
+<style>
+  html, body { margin: 0; height: 100%; background: #0b0e14; color: #eee; font: 14px system-ui, sans-serif; overflow: hidden; }
+  #board { position: fixed; inset: 0; }
+  #panel {
+    position: fixed; top: 10px; left: 10px; width: 250px; max-height: calc(100% - 20px); overflow: auto;
+    background: rgba(12,14,22,0.82); border: 1px solid #ffffff22; border-radius: 12px; padding: 10px; box-sizing: border-box;
+    backdrop-filter: blur(6px);
+  }
+  #panel h1 { font-size: 15px; margin: 0 0 8px; color: #ffd76a; }
+  #panel h2 { font-size: 12px; margin: 10px 0 4px; color: #9aa4b5; text-transform: uppercase; letter-spacing: .05em; }
+  .row { display: flex; flex-wrap: wrap; gap: 4px; }
+  button, select {
+    background: #232a3a; color: #eee; border: 1px solid #ffffff22; border-radius: 7px; padding: 6px 8px; font: inherit; cursor: pointer;
+  }
+  button:hover { background: #2f3850; }
+  select { width: 100%; }
+  #log { margin-top: 8px; font-size: 12px; color: #c9d1dd; white-space: pre-line; max-height: 120px; overflow: auto; }
+  #toggle { display: none; }
+  @media (max-width: 640px) {
+    #panel { width: auto; right: 10px; top: auto; bottom: 10px; max-height: 42%; }
+  }
+</style>
+</head>
+<body>
+<div id="board"></div>
+<div id="panel">
+  <h1>Tablero 3D — demo</h1>
+  <select id="who"></select>
+  <h2>Estado</h2>
+  <div class="row">
+    <button id="bNew">Nuevo estado</button>
+    <button id="bFocus">Enfocar</button>
+    <button id="bCam">Vista general</button>
+  </div>
+  <h2>Movimiento</h2>
+  <div class="row">
+    <button id="bHighlight">Resaltar movimientos</button>
+    <button id="bMove">Mover (aleatorio)</button>
+    <button id="bCorn">Ir a cornucopia</button>
+    <button id="bClear">Limpiar resaltado</button>
+  </div>
+  <h2>Eventos</h2>
+  <div class="row">
+    <button id="bCombat">Combate</button>
+    <button id="bDeath">Muerte</button>
+    <button id="bSupply">Suministro</button>
+    <button id="bHeal">Curar</button>
+    <button id="bSkip">Pierde turno</button>
+    <button id="bBeast">Bestia</button>
+    <button id="bHide">Esconder</button>
+    <button id="bPhase">Día / Noche</button>
+    <button id="bFog">Niebla</button>
+    <button id="bVoices">Voces</button>
+    <button id="bVolcano">Volcán</button>
+    <button id="bWin">Victoria</button>
+  </div>
+  <h2>Motor real</h2>
+  <div class="row">
+    <button id="bBot">Paso de bot</button>
+    <button id="bAuto">Auto (bots)</button>
+  </div>
+  <div id="log"></div>
+</div>
+
+<script type="module">
+import { createBoard3D } from './board3d.js';
+import * as engine from '../engine/index.js';
+
+const $ = (id) => document.getElementById(id);
+const board = createBoard3D($('board'), { assetBase: '../../' });
+window.board = board;
+
+const NAMES = ['Aren', 'Brisa', 'Cora', 'Dax', 'Elia', 'Fenn', 'Gala', 'Hugo'];
+const COLORS = ['#e53935', '#1e88e5', '#43a047', '#fdd835', '#8e24aa', '#fb8c00', '#00acc1', '#f06292'];
+let state;
+let busy = false;
+const log = (t) => { $('log').textContent = t + '\n' + $('log').textContent; };
+
+function demoState() {
+  const s = engine.createGame(NAMES.map((name, i) => ({ id: 'p' + i, name, color: COLORS[i], isBot: true })), Math.random);
+  const P = s.players;
+  // Posiciones variadas para ver zonas y apilamiento
+  Object.assign(P[0], { ring: 0, sector: null, status: 'active', weapon: 6, tookSupply: true });
+  Object.assign(P[1], { ring: 0, sector: null, status: 'active', weapon: 4, tookSupply: true, wounded: { turnsLeft: 2 } });
+  Object.assign(P[2], { ring: 8, sector: 3, status: 'active', weapon: 2 });
+  Object.assign(P[3], { ring: 8, sector: 3, status: 'active', items: { medicine: 1, coffee: 0 } });
+  Object.assign(P[4], { ring: 8, sector: 3, status: 'active', hidden: true });
+  Object.assign(P[5], { ring: 12, sector: 20, status: 'active', weapon: 1, wounded: { turnsLeft: 1 } });
+  Object.assign(P[6], { ring: 14, sector: 9, status: 'active' });
+  // P[7] se queda en el anillo de inicio
+  s.supplies[6] = 'p0'; s.supplies[4] = 'p1';
+  s.currentIndex = 2;
+  return s;
+}
+
+function refreshWho() {
+  const sel = $('who'), cur = sel.value;
+  sel.innerHTML = '';
+  for (const p of state.players) {
+    const o = document.createElement('option');
+    o.value = p.id;
+    o.textContent = `${p.name} (${p.status === 'dead' ? 'muerto' : p.ring === 0 ? 'cornucopia' : p.ring + ':' + p.sector})`;
+    sel.appendChild(o);
+  }
+  if ([...sel.options].some((o) => o.value === cur)) sel.value = cur;
+}
+const me = () => state.players.find((p) => p.id === $('who').value) || state.players[0];
+const alive = () => state.players.filter((p) => p.status !== 'dead');
+
+async function play(events, mutate) {
+  if (busy) return;
+  busy = true;
+  try {
+    await board.playEvents(events);
+    if (mutate) mutate();
+    board.setState(state);
+    refreshWho();
+  } finally { busy = false; }
+}
+
+function reset() {
+  state = demoState();
+  board.highlightMoves([]);
+  board.setState(state);
+  refreshWho();
+  $('who').value = 'p2';
+}
+
+function randomMoves(p) {
+  const dice = [1 + (Math.random() * 6 | 0), 1 + (Math.random() * 6 | 0)];
+  return { dice, moves: engine.enumerateMoves({ ring: p.ring, sector: p.sector }, dice) };
+}
+function applyMove(p, mv) {
+  return play([{ type: 'move', playerId: p.id, path: mv.path }], () => {
+    p.ring = mv.dest.ring; p.sector = mv.dest.ring === 0 ? null : mv.dest.sector; p.status = 'active'; p.hidden = false;
+  });
+}
+
+$('bNew').onclick = reset;
+$('bFocus').onclick = () => board.focusPlayer(me().id);
+$('bCam').onclick = () => board.resetCamera();
+$('bHighlight').onclick = () => {
+  const p = me();
+  const { dice, moves } = randomMoves(p);
+  log(`${p.name}: dados ${dice.join('+')} → ${moves.length} destinos`);
+  board.focusPlayer(p.id);
+  board.highlightMoves(moves, (i) => {
+    board.highlightMoves([]);
+    log(`Elegido: ${moves[i].label}`);
+    applyMove(p, moves[i]);
+  });
+};
+$('bClear').onclick = () => board.highlightMoves([]);
+$('bMove').onclick = () => {
+  const p = me();
+  const { moves } = randomMoves(p);
+  const mv = moves[Math.random() * moves.length | 0];
+  log(`${p.name}: ${mv.label}`);
+  applyMove(p, mv);
+};
+$('bCorn').onclick = () => {
+  const p = me();
+  if (p.ring === 0) return;
+  const path = [];
+  for (let r = p.ring - 1; r >= 1; r--) path.push({ ring: r, sector: p.sector });
+  path.push({ ring: 0, sector: null });
+  applyMove(p, { dest: { ring: 0, sector: null }, path });
+};
+let combatN = 0;
+$('bCombat').onclick = () => {
+  const a = me();
+  const others = alive().filter((p) => p.id !== a.id);
+  if (!others.length) return;
+  const d = others.find((p) => p.ring === a.ring && p.sector === a.sector) || others[0];
+  const result = ['wound', 'miss', 'kill'][combatN++ % 3];
+  const atkRoll = 1 + (Math.random() * 6 | 0), defRoll = 1 + (Math.random() * 6 | 0);
+  const ev = [{ type: 'combat', attackerId: a.id, defenderId: d.id, atk: atkRoll + 3, def: defRoll, atkRoll, defRoll, result }];
+  if (result === 'kill') ev.push({ type: 'death', playerId: d.id, cause: 'combat' });
+  log(`${a.name} ataca a ${d.name}: ${result}`);
+  play(ev, () => {
+    if (result === 'wound') d.wounded = { turnsLeft: 2 };
+    if (result === 'kill') { d.status = 'dead'; d.wounded = null; }
+  });
+};
+$('bDeath').onclick = () => { const p = me(); play([{ type: 'death', playerId: p.id, cause: 'demo' }], () => { p.status = 'dead'; p.wounded = null; }); };
+$('bSupply').onclick = () => {
+  const p = me();
+  const free = Object.keys(state.supplies).filter((k) => state.supplies[k] == null).map(Number);
+  if (!free.length) { log('No quedan suministros'); return; }
+  const id = free[Math.random() * free.length | 0];
+  play([{ type: 'supply', playerId: p.id, supplyId: id, rolls: [id] }], () => {
+    state.supplies[id] = p.id;
+    if (id === 5) p.items.medicine = (p.items.medicine || 0) + 1; else p.weapon = id;
+    p.tookSupply = true;
+  });
+};
+$('bHeal').onclick = () => { const p = me(); play([{ type: 'heal', playerId: p.id }], () => { p.wounded = null; if (p.items.medicine) p.items.medicine--; }); };
+$('bSkip').onclick = () => { const p = me(); play([{ type: 'skip', playerId: p.id }]); };
+let beastN = 0;
+$('bBeast').onclick = () => {
+  const p = me();
+  const result = p.hidden ? 'immune' : ['wound', 'miss', 'kill'][beastN++ % 3];
+  const roll = 1 + (Math.random() * 6 | 0);
+  const ev = [{ type: 'beast', playerId: p.id, roll, total: roll + 2, beastRoll: 1 + (Math.random() * 6 | 0), result }];
+  if (result === 'kill') ev.push({ type: 'death', playerId: p.id, cause: 'beast' });
+  play(ev, () => {
+    if (result === 'wound') p.wounded = { turnsLeft: 2 };
+    if (result === 'kill') { p.status = 'dead'; p.wounded = null; }
+  });
+};
+$('bHide').onclick = () => { const p = me(); p.hidden = !p.hidden; board.setState(state); };
+$('bPhase').onclick = () => { state.isNight = !state.isNight; play([{ type: 'phase', isNight: state.isNight }]); };
+function zoneOfPlayer(p) {
+  const z = engine.zoneAround({ ring: p.ring, sector: p.sector });
+  return z;
+}
+function zoneEvent(kind) {
+  const p = me();
+  const z = zoneOfPlayer(p);
+  play([{ type: 'zone', sectors: z.sectors, rings: z.rings, kind }]);
+}
+$('bFog').onclick = () => zoneEvent('fog');
+$('bVoices').onclick = () => zoneEvent('voices');
+$('bVolcano').onclick = () => {
+  const victims = alive().filter((p) => p.ring !== 0 && p.sector % 2 === 0).map((p) => p.id);
+  log('Volcán: víctimas ' + (victims.length ? victims.join(', ') : 'ninguna'));
+  play([{ type: 'volcano', victims }], () => { for (const id of victims) { const p = state.players.find((q) => q.id === id); p.status = 'dead'; p.wounded = null; } });
+};
+$('bWin').onclick = () => { const p = me(); play([{ type: 'win', playerId: p.id }], () => { state.phase = 'ended'; state.winner = p.id; }); };
+
+// Paso de bot con el motor real
+async function botStep() {
+  if (busy || state.phase !== 'playing') return false;
+  const cur = state.players[state.currentIndex];
+  const action = engine.botChooseAction(state, Math.random);
+  const res = engine.applyAction(state, cur.id, action, Math.random);
+  if (res.error) { log('Error: ' + res.error); return false; }
+  log(`${cur.name}: ${action.type}${res.events.length ? ' → ' + res.events.map((e) => e.type).join(', ') : ''}`);
+  busy = true;
+  await board.playEvents(res.events);
+  state = res.state;
+  board.setState(state);
+  refreshWho();
+  busy = false;
+  return true;
+}
+$('bBot').onclick = botStep;
+let auto = false;
+$('bAuto').onclick = async () => {
+  auto = !auto;
+  $('bAuto').textContent = auto ? 'Parar' : 'Auto (bots)';
+  while (auto && await botStep()) await new Promise((r) => setTimeout(r, 150));
+  auto = false; $('bAuto').textContent = 'Auto (bots)';
+};
+
+reset();
+window.demo = { get state() { return state; }, reset, botStep, engine };
+</script>
+</body>
+</html>
