@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   createGame, applyAction, getAvailableActions, botChooseAction, getCurrentPlayer,
-  cellKey, RINGS, SECTORS, START_RING, createRng, diceRng, isNightRound,
+  cellKey, RINGS, SECTORS, START_RING, createRng, diceRng, isNightRound, combatTargets,
 } from '../src/engine/index.js';
 import { enumerateMoves, walk, zoneAround } from '../src/engine/board.js';
 import { CARDS, deckIds } from '../src/data/cards.js';
@@ -261,7 +261,7 @@ test('combate: muerte si ataque > defensa + 3', () => {
   const s = combatSetup({ atkWeapon: 6 });
   const r = act(s, { type: 'ATTACK', targetId: 'p1' }, diceRng([6, 1]));
   const c = r.events.find((e) => e.type === 'combat');
-  assert.deepEqual(c, { type: 'combat', attackerId: 'p0', defenderId: 'p1', atk: 11, def: 1, atkRoll: 6, defRoll: 1, result: 'kill' });
+  assert.deepEqual(c, { type: 'combat', attackerId: 'p0', defenderId: 'p1', atk: 11, def: 1, atkRoll: 6, defRoll: 1, result: 'kill', ranged: false, distance: 0, weapon: 6 });
   assert.equal(r.state.players[1].status, 'dead');
   assert.ok(r.events.some((e) => e.type === 'death' && e.playerId === 'p1'));
   assert.equal(r.state.turn.step, 'cards');
@@ -302,6 +302,143 @@ test('combate: un jugador escondido no es objetivo', () => {
   s = act(s, { type: 'ROLL' }, diceRng([1, 2])).state;
   s = act(s, { type: 'CHOOSE_MOVE', index: moveIndex(s, (m) => cellKey(m.dest) === '7:3') }).state;
   assert.equal(s.turn.step, 'cards');
+});
+
+// ------------------------------------------------------------------ ataques a distancia
+
+/**
+ * p0 (arma `weapon`) va de 7:0 a 7:3 con [1,2]; p1 se coloca en `def` (celda), p2 lejos.
+ * Devuelve el estado tras moverse.
+ */
+function rangedSetup(weapon, def, defExtra = {}, atkExtra = {}) {
+  let s = newGame(3);
+  place(s, 0, 7, 0, { weapon, ...atkExtra });
+  place(s, 1, def[0], def[1], defExtra);
+  place(s, 2, 12, 12);
+  s = act(s, { type: 'ROLL' }, diceRng([1, 2])).state;
+  s = act(s, { type: 'CHOOSE_MOVE', index: moveIndex(s, (m) => cellKey(m.dest) === '7:3') }).state;
+  return s;
+}
+
+test('alcance: el Hacha (2) ataca a 1 y 2 casillas, no a 3', () => {
+  for (const [sector, dist] of [[4, 1], [5, 2]]) {
+    const s = rangedSetup(2, [7, sector]);
+    assert.equal(s.turn.step, 'combat', `hacha a ${dist}`);
+    assert.deepEqual(s.turn.targets, ['p1']);
+    const a = getAvailableActions(s).find((x) => x.type === 'ATTACK');
+    assert.deepEqual(a, { type: 'ATTACK', targetId: 'p1', ranged: true, distance: dist });
+  }
+  assert.equal(rangedSetup(2, [7, 6]).turn.step, 'cards');
+});
+
+test('alcance: el Arco (4) ataca hasta 4 casillas, no a 5 (radial también cuenta)', () => {
+  const s = rangedSetup(4, [7, 7]);
+  assert.equal(s.turn.step, 'combat');
+  assert.equal(getAvailableActions(s).find((x) => x.type === 'ATTACK').distance, 4);
+  assert.equal(rangedSetup(4, [7, 8]).turn.step, 'cards');
+  // Distancia mixta radial + angular: 9:5 está a 2 + 2 = 4 de 7:3.
+  assert.equal(rangedSetup(4, [9, 5]).turn.step, 'combat');
+  assert.equal(rangedSetup(4, [10, 5]).turn.step, 'cards');
+  // Con Hacha, 9:5 (distancia 4) queda fuera de alcance.
+  assert.equal(rangedSetup(2, [9, 5]).turn.step, 'cards');
+});
+
+test('alcance: un rival escondido no es objetivo a distancia', () => {
+  const s = rangedSetup(4, [7, 5], { hidden: true });
+  assert.equal(s.turn.step, 'cards');
+});
+
+test('alcance: Cuchillo, Lanza, Espada y sin arma solo atacan en la misma casilla', () => {
+  for (const w of [null, 1, 3, 6]) {
+    assert.equal(rangedSetup(w, [7, 4]).turn.step, 'cards', `arma ${w} a 1 casilla`);
+    const s = rangedSetup(w, [7, 3]);
+    assert.equal(s.turn.step, 'combat', `arma ${w} misma casilla`);
+    assert.deepEqual(getAvailableActions(s).find((x) => x.type === 'ATTACK'), { type: 'ATTACK', targetId: 'p1', ranged: false, distance: 0 });
+  }
+});
+
+test('alcance: el Cuchillo de patrocinio no tiene alcance', () => {
+  let s = newGame(3);
+  place(s, 0, 7, 0);
+  place(s, 1, 7, 4);
+  place(s, 2, 12, 12);
+  setDecks(s, [NOTHING], [cardOf('drawSponsor')], [cardOf('gainKnife')]);
+  s = act(s, { type: 'ROLL' }, diceRng([1, 2])).state;
+  s = act(s, { type: 'CHOOSE_MOVE', index: moveIndex(s, (m) => cellKey(m.dest) === '7:3') }).state;
+  assert.equal(s.turn.step, 'cards');
+  s = act(s, { type: 'DRAW_CARDS' }).state;
+  assert.equal(s.players[0].weapon, 1);
+  // Con el cuchillo recibido, el rival a 1 casilla sigue fuera de alcance.
+  assert.deepEqual(combatTargets(s, s.players[0]), []);
+});
+
+test('ataque a distancia: misma fórmula, evento con ranged y distance', () => {
+  const s = rangedSetup(4, [7, 6]);
+  const r = act(s, { type: 'ATTACK', targetId: 'p1' }, diceRng([6, 1]));
+  const c = r.events.find((e) => e.type === 'combat');
+  assert.deepEqual(c, { type: 'combat', attackerId: 'p0', defenderId: 'p1', atk: 10, def: 1, atkRoll: 6, defRoll: 1, result: 'kill', ranged: true, distance: 3, weapon: 4 });
+  assert.equal(r.state.players[1].status, 'dead');
+  // Herida: 2+4=6 contra 4+0=4
+  const s2 = rangedSetup(2, [7, 5], { weapon: null });
+  const r2 = act(s2, { type: 'ATTACK', targetId: 'p1' }, diceRng([3, 4]));
+  const c2 = r2.events.find((e) => e.type === 'combat');
+  assert.equal(c2.result, 'wound');
+  assert.equal(c2.ranged, true);
+  assert.equal(c2.distance, 2);
+  // Fallo: el defensor con Espada se defiende igual que en cuerpo a cuerpo.
+  const s3 = rangedSetup(4, [7, 5], { weapon: 6 });
+  assert.equal(act(s3, { type: 'ATTACK', targetId: 'p1' }, diceRng([3, 3])).events.find((e) => e.type === 'combat').result, 'miss');
+});
+
+test('ataque a distancia: objetivos en la casilla y a distancia a la vez', () => {
+  let s = newGame(3);
+  place(s, 0, 7, 0, { weapon: 4 });
+  place(s, 1, 7, 3);
+  place(s, 2, 7, 6);
+  s = act(s, { type: 'ROLL' }, diceRng([1, 2])).state;
+  s = act(s, { type: 'CHOOSE_MOVE', index: moveIndex(s, (m) => cellKey(m.dest) === '7:3') }).state;
+  assert.equal(s.turn.step, 'combat');
+  const atk = getAvailableActions(s).filter((x) => x.type === 'ATTACK');
+  assert.deepEqual(atk, [
+    { type: 'ATTACK', targetId: 'p1', ranged: false, distance: 0 },
+    { type: 'ATTACK', targetId: 'p2', ranged: true, distance: 3 },
+  ]);
+  assert.ok(applyAction(s, 'p0', { type: 'ATTACK', targetId: 'p9' }).error);
+  const r = act(s, { type: 'ATTACK', targetId: 'p2' }, diceRng([1, 6]));
+  const c = r.events.find((e) => e.type === 'combat');
+  assert.equal(c.ranged, true);
+  assert.equal(c.distance, 3);
+  assert.equal(c.result, 'miss');
+});
+
+test('ataque a distancia desde la cornucopia (cuenta los anillos)', () => {
+  let s = newGame(3);
+  place(s, 0, 1, 0, { weapon: 4, tookSupply: true });
+  place(s, 1, 4, 10);
+  place(s, 2, 12, 12);
+  s = act(s, { type: 'ROLL' }, diceRng([1, 2])).state;
+  s = act(s, { type: 'CHOOSE_MOVE', index: moveIndex(s, (m) => cellKey(m.dest) === '0') }).state;
+  assert.equal(s.turn.step, 'combat');
+  assert.equal(getAvailableActions(s).find((x) => x.type === 'ATTACK').distance, 4);
+});
+
+test('bot: dispara a distancia con ventaja y no sin ella', () => {
+  const s = rangedSetup(4, [7, 6], { weapon: 1 });
+  assert.deepEqual(botChooseAction(s, () => 0.5), { type: 'ATTACK', targetId: 'p1' });
+  const s2 = rangedSetup(2, [7, 5], { weapon: 6 });
+  assert.deepEqual(botChooseAction(s2, () => 0.5), { type: 'SKIP_ATTACK' });
+});
+
+test('bot: con arco busca casillas con un rival débil a tiro', () => {
+  let s = newGame(2);
+  place(s, 0, 9, 0, { weapon: 4, tookSupply: true });
+  place(s, 1, 9, 12, { weapon: null });
+  s.supplies = { 1: 'x', 2: 'x', 3: 'x', 4: 'p0', 5: 'x', 6: 'x' };
+  s = act(s, { type: 'ROLL' }, diceRng([4, 5])).state;
+  const a = botChooseAction(s, () => 0.5);
+  const m = s.turn.moves[a.index];
+  const d = Math.abs(m.dest.ring - 9) + Math.min(Math.abs(m.dest.sector - 12), 24 - Math.abs(m.dest.sector - 12));
+  assert.ok(d >= 1 && d <= 4 || cellKey(m.dest) === '9:12', `destino ${cellKey(m.dest)} a ${d}`);
 });
 
 // ------------------------------------------------------------------ heridas

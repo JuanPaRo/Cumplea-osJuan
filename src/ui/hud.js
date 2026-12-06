@@ -44,7 +44,41 @@ export class Hud {
     this.logDrawer = h('aside', { class: 'panel log-drawer' },
       h('header', {}, h('h3', {}, 'Registro'), h('button', { class: 'icon-btn', 'aria-label': 'Cerrar', onclick: () => this.toggleLog(false) }, '✕')),
       this.logList);
-    root.append(top, this.tribPanel, this.banner, this.turnPanel, this.logDrawer);
+    this.turnCollapsed = false;
+    // Confirmación flotante del destino tocado en el tablero («Mover aquí» / «Cancelar»)
+    this.moveConfirm = h('div', { class: 'move-confirm', hidden: true, role: 'dialog', 'aria-label': 'Confirmar movimiento' });
+    root.append(top, this.tribPanel, this.banner, this.turnPanel, this.moveConfirm, this.logDrawer);
+  }
+
+  /** opts: { title, sub, onConfirm, onCancel } | null para ocultar. */
+  showMoveConfirm(opts) {
+    const el = this.moveConfirm;
+    if (!opts) { el.hidden = true; el.innerHTML = ''; return; }
+    el.innerHTML = '';
+    el.append(
+      h('div', { class: 'mc-text' }, h('strong', {}, opts.title || 'Destino'), opts.sub ? h('span', {}, opts.sub) : null),
+      h('div', { class: 'mc-btns' },
+        h('button', { class: 'btn btn-big', id: 'btn-move-cancel', onclick: () => opts.onCancel && opts.onCancel() }, 'Cancelar'),
+        h('button', { class: 'btn btn-gold btn-big', id: 'btn-move-here', onclick: (e) => { e.currentTarget.disabled = true; opts.onConfirm && opts.onConfirm(); } }, 'Mover aquí')));
+    el.hidden = false;
+    this.placeMoveConfirm();
+  }
+  placeMoveConfirm() {
+    if (this.moveConfirm.hidden) return;
+    const r = this.turnPanel.getBoundingClientRect();
+    const fromBottom = r.height ? Math.max(12, window.innerHeight - r.top + 10) : 16;
+    this.moveConfirm.style.bottom = fromBottom + 'px';
+  }
+  /** Píxeles ocupados arriba/abajo por la interfaz (para encuadrar el tablero en la zona libre). */
+  boardInsets() {
+    const r = this.turnPanel.getBoundingClientRect();
+    const bottom = r.height ? Math.max(0, window.innerHeight - r.top) + 70 : 70; // +70: hueco para «Mover aquí»
+    return { top: 60, bottom };
+  }
+  toggleTurnPanel(force) {
+    this.turnCollapsed = force ?? !this.turnCollapsed;
+    this.turnPanel.classList.toggle('collapsed', this.turnCollapsed);
+    this.placeMoveConfirm();
   }
 
   toggleLog(force) {
@@ -146,7 +180,9 @@ export class Hud {
           (cur.items?.medicine ? ` · 💊×${cur.items.medicine}` : ''),
           (cur.items?.coffee ? ` · ☕×${cur.items.coffee}` : ''),
           cur.wounded ? ` · Herido (${cur.wounded.turnsLeft} t)` : '')),
-      t.dice ? h('div', { class: 'mini-dice', title: 'Tirada' }, t.dice.map((v) => h('span', {}, String(v)))) : null);
+      t.dice ? h('div', { class: 'mini-dice', title: 'Tirada' }, t.dice.map((v) => h('span', {}, String(v)))) : null,
+      h('button', { class: 'icon-btn small collapse-btn only-mobile', title: this.turnCollapsed ? 'Mostrar detalles' : 'Ocultar detalles', 'aria-label': this.turnCollapsed ? 'Mostrar detalles' : 'Ocultar detalles', onclick: () => { this.toggleTurnPanel(); this.renderTurn(state, cur, ctx); } }, this.turnCollapsed ? '▴' : '▾'));
+    panel.classList.toggle('collapsed', this.turnCollapsed);
     panel.append(head);
 
     const msg = stepMessage(state, cur);
@@ -187,9 +223,11 @@ export class Hud {
         list.append(h('button', { class: 'chip-btn', disabled: ctx.busy, 'data-move': a.index, onclick: () => this.opts.onAction({ type: 'CHOOSE_MOVE', index: a.index }) },
           moveLabel(m)));
       });
-      panel.append(h('details', { class: 'moves' + (window.innerWidth < 700 ? '' : '') },
-        h('summary', {}, `Elige casilla en el tablero o en la lista (${moves.length})`), list));
+      const touch = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+      panel.append(h('details', { class: 'moves' },
+        h('summary', {}, touch ? `Toca una casilla iluminada o elige en la lista (${moves.length})` : `Elige casilla en el tablero o en la lista (${moves.length})`), list));
     }
+    this.placeMoveConfirm();
   }
 
   actionLabel(a, state) {
@@ -197,7 +235,13 @@ export class Hud {
     switch (a.type) {
       case 'ROLL': return state.isNight ? '☕ Lanzar dados' : 'Lanzar dados';
       case 'GO_CORNUCOPIA': return 'Ir a la cornucopia';
-      case 'ATTACK': return `Atacar a ${name(a.targetId)}`;
+      case 'ATTACK': {
+        if (!a.ranged) return `Atacar a ${name(a.targetId)}`;
+        const cur = state.players[state.currentIndex];
+        const dist = `${a.distance} ${a.distance === 1 ? 'casilla' : 'casillas'}`;
+        if (cur && cur.weapon === 2) return `🪓 Lanzar hacha a ${name(a.targetId)} (${dist})`;
+        return `🏹 Disparar a ${name(a.targetId)} (${dist})`;
+      }
       case 'SKIP_ATTACK': return 'No atacar';
       case 'SUPPLY_ROLL': return 'Tirar por suministro';
       case 'DRAW_CARDS': return 'Sacar cartas';
@@ -234,7 +278,13 @@ export function stepMessage(state, cur) {
     case 'startChoice': return '¡Ha salido un 5! Corre a la cornucopia o muévete eligiendo una casilla.';
     case 'move': return after ? 'Conseguiste comida: mueve otra vez. Elige tu destino.' : 'Elige tu destino en el tablero.';
     case 'escape': return '¡Huye de la niebla! Sal de la zona o morirás.';
-    case 'combat': return 'Hay rivales en tu casilla. ¿Atacas?';
+    case 'combat': {
+      const ds = Object.values(t.targetDist || {});
+      const far = ds.some((d) => d > 0), near = !ds.length || ds.some((d) => d === 0);
+      if (far && near) return 'Hay rivales en tu casilla y otros a tiro. ¿Atacas?';
+      if (far) return 'Tienes rivales a tiro (en rojo). ¿Atacas a distancia?';
+      return 'Hay rivales en tu casilla. ¿Atacas?';
+    }
     case 'supply': return 'Estás en la cornucopia sin suministro: tira por uno.';
     case 'cards': return state.isNight ? 'Es de noche: nadie se mueve. Saca tus cartas.' : 'Saca tus cartas de Castigo y Ayuda.';
     case 'end': return 'Fin del turno.';

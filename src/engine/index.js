@@ -9,7 +9,7 @@ import {
   zoneAround, inZone, DIRS, isAngular,
 } from './board.js';
 import { rollDie, shuffle } from './rng.js';
-import { SUPPLIES, SUPPLY_IDS, weaponAtk, supplyName } from '../data/supplies.js';
+import { SUPPLIES, SUPPLY_IDS, weaponAtk, weaponRange, supplyName } from '../data/supplies.js';
 import { CARDS_BY_ID, DECK_NAMES, deckIds } from '../data/cards.js';
 
 export { RINGS, SECTORS, START_RING, NIGHT_EVERY, NIGHT_LENGTH, KILL_MARGIN, WOUND_TURNS } from './config.js';
@@ -28,6 +28,7 @@ function blankTurn() {
     isDouble: false,
     moves: [],
     targets: [],
+    targetDist: {},      // distancia a cada objetivo (0 = misma casilla; >0 = ataque a distancia)
     drawn: [],
     cardsDrawn: false,   // ya se ejecutó DRAW_CARDS en este turno
     cardQueue: [],       // cartas sacadas pendientes de aplicar (tras una interacción)
@@ -145,7 +146,10 @@ export function getAvailableActions(state) {
       return t.moves.map((m, index) => ({ type: 'CHOOSE_MOVE', index, label: m.label }));
     case 'combat':
       return [
-        ...t.targets.map((targetId) => ({ type: 'ATTACK', targetId })),
+        ...t.targets.map((targetId) => {
+          const distance = (t.targetDist && t.targetDist[targetId]) || 0;
+          return { type: 'ATTACK', targetId, ranged: distance > 0, distance };
+        }),
         { type: 'SKIP_ATTACK' },
       ];
     case 'supply':
@@ -236,7 +240,8 @@ function doRoll(s, p, events, rng) {
   }
   t.moveKind = 'normal';
   t.moves = enumerateMoves({ ring: p.ring, sector: p.sector }, dice);
-  t.step = t.moves.length ? 'move' : 'cards';
+  if (t.moves.length) t.step = 'move';
+  else goCombatOrCards(s, events, rng); // sin movimiento posible: aún puede atacar (a distancia o en su casilla)
 }
 
 function doGoCornucopia(s, p, events, rng) {
@@ -288,20 +293,33 @@ function afterMove(s, events, rng) {
   goCombatOrCards(s, events, rng);
 }
 
-function combatTargets(s, p) {
-  return s.players
-    .filter((o) => o.id !== p.id && o.status !== 'dead' && !o.hidden && sameCell(o, p))
-    .map((o) => o.id);
+/**
+ * Objetivos atacables: rivales vivos no escondidos en la misma casilla (distancia 0) o,
+ * si el arma tiene alcance (Hacha 2, Arco 4), a distancia 1..alcance en pasos de movimiento.
+ * Devuelve [{ id, distance }] ordenado por distancia.
+ */
+export function combatTargets(s, p) {
+  const range = weaponRange(p.weapon);
+  const res = [];
+  for (const o of s.players) {
+    if (o.id === p.id || o.status === 'dead' || o.hidden || o.ring == null) continue;
+    const d = sameCell(o, p) ? 0 : cellDistance(p, o);
+    if (d === 0 || d <= range) res.push({ id: o.id, distance: d });
+  }
+  return res.sort((a, b) => a.distance - b.distance);
 }
 
 function goCombatOrCards(s, events, rng) {
   const p = getCurrentPlayer(s);
-  const targets = combatTargets(s, p);
-  if (targets.length) {
-    s.turn.targets = targets;
+  const found = combatTargets(s, p);
+  if (found.length) {
+    s.turn.targets = found.map((x) => x.id);
+    s.turn.targetDist = Object.fromEntries(found.map((x) => [x.id, x.distance]));
     s.turn.step = 'combat';
-    const names = targets.map((id) => byId(s, id).name).join(', ');
-    log(s, events, `${p.name} se encuentra con ${names}.`);
+    const near = found.filter((x) => x.distance === 0).map((x) => byId(s, x.id).name);
+    const far = found.filter((x) => x.distance > 0).map((x) => `${byId(s, x.id).name} (${x.distance} ${x.distance === 1 ? 'casilla' : 'casillas'})`);
+    if (near.length) log(s, events, `${p.name} se encuentra con ${near.join(', ')}.`);
+    if (far.length) log(s, events, `${p.name} tiene a tiro con su ${supplyName(p.weapon)} a ${far.join(', ')}.`);
     return;
   }
   afterCombat(s, events, rng);
@@ -309,6 +327,7 @@ function goCombatOrCards(s, events, rng) {
 
 function afterCombat(s, events, rng) {
   s.turn.targets = [];
+  s.turn.targetDist = {};
   if (s.phase !== 'playing') return;
   if (s.turn.cardsDrawn) {
     // Movimiento extra por carta: no hay cartas nuevas, se siguen aplicando las pendientes.
@@ -321,6 +340,8 @@ function afterCombat(s, events, rng) {
 
 function doAttack(s, p, targetId, events, rng) {
   const d = byId(s, targetId);
+  const distance = (s.turn.targetDist && s.turn.targetDist[targetId]) || 0;
+  const ranged = distance > 0;
   const atkRoll = rollDie(rng);
   const defRoll = rollDie(rng);
   const atk = atkRoll + totalAtk(p);
@@ -330,8 +351,13 @@ function doAttack(s, p, targetId, events, rng) {
   let result = 'miss';
   if (atk > def + KILL_MARGIN) result = 'kill';
   else if (atk > def) result = d.wounded ? 'kill' : 'wound';
-  events.push({ type: 'combat', attackerId: p.id, defenderId: d.id, atk, def, atkRoll, defRoll, result });
-  log(s, events, `${p.name} ataca a ${d.name}: ${atk} contra ${def}.`);
+  events.push({ type: 'combat', attackerId: p.id, defenderId: d.id, atk, def, atkRoll, defRoll, result, ranged, distance, weapon: p.weapon });
+  if (ranged) {
+    const verb = p.weapon === 2 ? 'lanza su hacha contra' : 'dispara a';
+    log(s, events, `${p.name} ${verb} ${d.name} a ${distance} ${distance === 1 ? 'casilla' : 'casillas'}: ${atk} contra ${def}.`);
+  } else {
+    log(s, events, `${p.name} ataca a ${d.name}: ${atk} contra ${def}.`);
+  }
   if (result === 'kill') {
     killPlayer(s, d, `a manos de ${p.name}`, events);
   } else if (result === 'wound') {
@@ -831,7 +857,7 @@ function threatAt(s, me, cell) {
   let danger = 0;
   for (const o of s.players) {
     if (o.id === me.id || o.status === 'dead') continue;
-    const d = cellDistance(cell, o);
+    const d = Math.max(0, cellDistance(cell, o) - weaponRange(o.weapon)); // las armas a distancia acercan la amenaza
     const diff = totalAtk(o) - totalAtk(me);
     if (diff >= 0 && d <= 12) danger += (diff + 1) * (13 - d);
   }
@@ -861,6 +887,18 @@ function scoreMove(s, me, move, rng) {
       if (myAtk > totalAtk(o) || (myAtk === totalAtk(o) && o.wounded)) score += 200 + (o.wounded ? 50 : 0);
       else if (myAtk < totalAtk(o)) score -= 150;
     }
+  }
+  // 3b) Con arma a distancia: buscar casillas desde las que un rival más débil quede a tiro.
+  const myRange = weaponRange(me.weapon);
+  if (myRange > 0) {
+    let best = 0;
+    for (const o of others) {
+      if (o.hidden || sameCell(o, dest)) continue;
+      const d = cellDistance(dest, o);
+      if (d < 1 || d > myRange) continue;
+      if (myAtk > totalAtk(o) || (myAtk === totalAtk(o) && o.wounded)) best = Math.max(best, 160 + (o.wounded ? 50 : 0));
+    }
+    score += best;
   }
   // 4) Sin arma o herido: huir de los rivales peligrosos.
   if (me.weapon == null || me.wounded) {
@@ -903,6 +941,7 @@ export function botChooseAction(state, rng = Math.random) {
       let bestScore = -Infinity;
       for (const id of t.targets) {
         const o = byId(state, id);
+        // El atacante no recibe daño si falla (también a distancia): elige la mayor ventaja.
         const adv = myAtk - totalAtk(o) + (o.wounded ? 2 : 0);
         if (adv > bestScore) { bestScore = adv; best = id; }
       }

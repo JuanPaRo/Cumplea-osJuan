@@ -47,7 +47,10 @@ tests/*.test.mjs      pruebas con `node --test` (motor)
    Desde la cornucopia, `out` puede salir por cualquier sector (el jugador elige). En la cornucopia no hay movimiento angular.
    El motor enumera los destinos legales únicos con su camino (`path`, lista de celdas); la UI los resalta y el jugador hace clic.
 5. **Combate**: si al terminar el movimiento caes en la casilla de otro jugador vivo puedes `ATTACK` o `SKIP_ATTACK`
-   (si hay varios, eliges objetivo). Ataque = d6 + ataque base del arma. Defensa = d6 + ataque base del arma del defensor.
+   (si hay varios, eliges objetivo). **A distancia**: con un arma con `range > 0` (Hacha 2, Arco 4) también son objetivos los rivales
+   vivos no escondidos a distancia 1..range (`cellDistance`, pasos de movimiento; la cornucopia cuenta normal). Se evalúa tras moverse
+   (o tras el suministro) y también si no hubo movimiento posible pero el turno tiene paso de combate; de noche no hay paso de combate
+   salvo con café. `getAvailableActions` da `{type:'ATTACK', targetId, ranged, distance}`; `turn.targetDist = {id: distancia}`. Ataque = d6 + ataque base del arma. Defensa = d6 + ataque base del arma del defensor.
    - ataque > defensa + 3 → el defensor **muere**.
    - ataque > defensa → el defensor queda **herido** (si ya estaba herido, muere).
    - si no → no pasa nada.
@@ -60,15 +63,15 @@ tests/*.test.mjs      pruebas con `node --test` (motor)
 9. **Victoria**: último tributo vivo.
 
 ## Suministros (src/data/supplies.js) — provisionales
-| n | nombre | tipo | ataque base |
-|---|--------|------|-------------|
-| 1 | Cuchillo | arma | 2 |
-| 2 | Hacha | arma | 3 |
-| 3 | Lanza | arma | 3 |
-| 4 | Arco | arma | 4 |
-| 5 | Botiquín | medicina (1 uso) | 0 |
-| 6 | Espada | arma | 5 |
-Sin arma: ataque base 0.
+| n | nombre | tipo | ataque base | alcance (`range`) |
+|---|--------|------|-------------|-------------------|
+| 1 | Cuchillo | arma | 2 | 0 |
+| 2 | Hacha | arma (arrojadiza) | 3 | 2 |
+| 3 | Lanza | arma | 3 | 0 |
+| 4 | Arco | arma | 4 | 4 |
+| 5 | Botiquín | medicina (1 uso) | 0 | 0 |
+| 6 | Espada | arma | 5 | 0 |
+Sin arma: ataque base 0, alcance 0 (solo misma casilla). Cuchillo de patrocinio: alcance 0. `weaponRange(id)` en supplies.js.
 
 ## Cartas (src/data/cards.js) — formato
 ```js
@@ -101,7 +104,7 @@ state:
 actions: `ROLL`, `GO_CORNUCOPIA`, `CHOOSE_MOVE {index}`, `ATTACK {targetId}`, `SKIP_ATTACK`, `SUPPLY_ROLL`,
 `DRAW_CARDS` (saca y aplica todas), `END_TURN`.
 events (para animar, en orden): `{type:'dice', playerId, values}`, `{type:'move', playerId, path}`,
-`{type:'supply', playerId, supplyId, rolls}`, `{type:'combat', attackerId, defenderId, atk, def, atkRoll, defRoll, result:'kill'|'wound'|'miss'}`,
+`{type:'supply', playerId, supplyId, rolls}`, `{type:'combat', attackerId, defenderId, atk, def, atkRoll, defRoll, result:'kill'|'wound'|'miss', ranged, distance, weapon}`,
 `{type:'death', playerId, cause}`, `{type:'heal', playerId}`, `{type:'card', playerId, card}`, `{type:'skip', playerId}`,
 `{type:'turn', playerId}`, `{type:'win', playerId}`, `{type:'log', text}`.
 
@@ -109,8 +112,14 @@ events (para animar, en orden): `{type:'dice', playerId, values}`, `{type:'move'
 ```js
 export function createBoard3D(container) -> {
   setState(state),                 // sincroniza fichas (sin animación)
-  playEvents(events) -> Promise,   // anima move (saltitos por casilla), combat (choque + partículas), death (cae/desvanece), supply, win
-  highlightMoves(moves, onPick),   // resalta destinos clicables; onPick(index). highlightMoves([]) limpia.
+  playEvents(events) -> Promise,   // anima move (saltitos por casilla), combat (choque + partículas; si ranged: flecha parabólica
+                                   // o hacha girando del atacante al defensor), death (cae/desvanece), supply, win
+  highlightMoves(moves, onPick, { onSelect, frame }), // resalta destinos; onPick(index) confirma. highlightMoves([]) limpia.
+                                   // Táctil: un toque (o cerca, radio ~48 px) selecciona → onSelect(index) y la UI muestra «Mover aquí»;
+                                   // ratón / destino único / segundo toque: confirma. Arrastre > 10 px no cuenta. frame = {top,bottom} px
+                                   // ocupados por la UI: la cámara encuadra los destinos en la zona libre.
+  highlightTargets(ids, { frame }),// fichas atacables en rojo durante 'combat'
+  selectMove(index|null), projectCell(cell) -> {x,y},
   focusPlayer(playerId),           // cámara suave hacia la ficha
   dispose()
 }

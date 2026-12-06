@@ -91,16 +91,17 @@ Ejemplos:
 
 Cada suministro existe **una sola vez**: quien lo toma se lo queda.
 
-| Nº | Suministro | Tipo | Ataque base |
-|----|------------|------|-------------|
-| 1 | Cuchillo | Arma | 2 |
-| 2 | Hacha | Arma | 3 |
-| 3 | Lanza | Arma | 3 |
-| 4 | Arco | Arma | 4 |
-| 5 | Botiquín | Medicina (1 uso) | 0 |
-| 6 | Espada | Arma | 5 |
+| Nº | Suministro | Tipo | Ataque base | Alcance |
+|----|------------|------|-------------|---------|
+| 1 | Cuchillo | Arma | 2 | 0 (misma casilla) |
+| 2 | Hacha | Arma arrojadiza | 3 | **2 casillas** |
+| 3 | Lanza | Arma | 3 | 0 (misma casilla) |
+| 4 | Arco | Arma a distancia | 4 | **4 casillas** |
+| 5 | Botiquín | Medicina (1 uso) | 0 | — |
+| 6 | Espada | Arma | 5 | 0 (misma casilla) |
 
-Sin arma, tu ataque base es **0**. **(provisional)**: los nombres y valores de esta tabla.
+Sin arma, tu ataque base es **0** y solo puedes atacar en tu casilla. El Cuchillo que manda un patrocinador tampoco tiene alcance.
+**(provisional)**: los nombres y valores de esta tabla.
 
 **Suministro tardío**: si todavía no has tomado ningún suministro y terminas tu movimiento en la Cornucopia, puedes tomar uno: lanzas 1 dado hasta que salga uno libre.
 
@@ -120,7 +121,11 @@ Reglas importantes:
 - Moviéndote **hacia fuera**, te detienes en el anillo 15; los pasos que sobren se pierden.
 - Desde la Cornucopia puedes salir **hacia fuera por el sector que elijas**. Dentro de la Cornucopia no hay movimiento horario/antihorario.
 
-La app calcula todos los destinos posibles y los **resalta** en el tablero: solo tienes que hacer clic en el que quieras.
+La app calcula todos los destinos posibles, acerca la cámara y los **resalta** en el tablero:
+- Con **ratón**, al pasar por encima ves el camino y con un clic te mueves.
+- En el **móvil**, toca la casilla iluminada (no hace falta acertar de lleno: vale tocar cerca). Se marca en verde con su camino
+  y aparece el botón grande **«Mover aquí»** (o **«Cancelar»**). Si solo hay un destino posible, basta con un toque.
+- También puedes elegir el destino en la **lista** del panel inferior.
 
 ### Ejemplos con un 3 y un 2
 
@@ -149,6 +154,13 @@ Saliendo del anillo de inicio con **5 y 2** desde el **anillo 5, sector 4**:
 
 Si terminas tu movimiento en la casilla de **otro tributo vivo**, puedes **atacarle** o **dejarlo pasar**. Si hay varios, eliges a quién atacar.
 
+**Ataques a distancia**: con el **Arco** (alcance 4) o el **Hacha** arrojadiza (alcance 2) también puedes atacar a rivales que estén
+a **1..alcance casillas** de ti al terminar tu movimiento (o en tu turno de combate aunque no te hayas movido). La distancia se cuenta en
+**pasos de movimiento** (anillos hacia dentro/fuera + sectores en horario/antihorario), y la Cornucopia cuenta como una casilla más
+(desde el anillo 4 hay 4 pasos hasta ella). No puedes disparar a quien esté **escondido en una cueva**. Las fichas que tienes a tiro se
+marcan **en rojo** y los botones dicen, por ejemplo, «Disparar a Ana (3 casillas)» o «Lanzar hacha a Ana (2 casillas)».
+La fórmula es la misma que en cuerpo a cuerpo. De noche no hay combate (salvo quien se mueve con Café, que sí tiene su paso de combate).
+
 - **Ataque** = 1 dado + ataque base de tu arma (+ bonificaciones de cartas).
 - **Defensa** = 1 dado + ataque base del arma del defensor.
 
@@ -165,6 +177,7 @@ Resultado:
 - Atacas con **Espada** (5) y sacas un 4 → ataque **9**. El defensor no tiene arma (0) y saca un 2 → defensa **2**. 9 supera a 2 por 7 (más de 3): **el defensor muere**.
 - Atacas con **Lanza** (3) y sacas un 4 → ataque **7**. El defensor tiene **Arco** (4) y saca un 2 → defensa **6**. 7 supera a 6 por 1: **queda herido**.
 - Atacas con **Cuchillo** (2) y sacas un 3 → ataque **5**. El defensor tiene **Hacha** (3) y saca un 4 → defensa **7**. No superas: **no pasa nada**.
+- Disparas con **Arco** (4) a un rival a 3 casillas y sacas un 5 → ataque **9**. Él tiene **Espada** (5) y saca un 1 → defensa **6**. Lo superas por 3: **queda herido**.
 - Atacas sin arma y sacas un 6 → ataque **6**. El defensor, sin arma, saca un 2 → defensa **2**. Lo superas por 4: **muere**. (Por exactamente 3 solo lo habrías herido.)
 
 ## Heridas y medicina
@@ -270,6 +283,6 @@ Si la sala en la nube no está configurada, el menú lo avisa y se usa la **cone
 |--------|-------|-----------------|
 | Rotar la cámara | Arrastrar | Arrastrar con un dedo |
 | Acercar / alejar | Rueda del ratón | Pellizcar con dos dedos |
-| Mover tu ficha | Clic en una casilla resaltada | Tocar una casilla resaltada |
+| Mover tu ficha | Clic en una casilla resaltada | Tocar la casilla resaltada (o cerca) y pulsar «Mover aquí» |
 
 Los botones del panel (Lanzar dados, Ir a la Cornucopia, Atacar, Sacar cartas, Usar café, Terminar turno…) aparecen solo cuando puedes usarlos.

@@ -745,12 +745,16 @@ export function createBoard3D(container, options = {}) {
   // ---------- Resaltado de movimientos ----------
   const hlGroup = new THREE.Group();
   scene.add(hlGroup);
-  const hlDestMat = new THREE.MeshBasicMaterial({ color: 0xffb300, transparent: true, opacity: 0.4, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
-  const hlHoverMat = new THREE.MeshBasicMaterial({ color: 0xffe066, transparent: true, opacity: 0.8, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
-  const hlPathMat = new THREE.MeshBasicMaterial({ color: 0x18b4ff, transparent: true, opacity: 0.45, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
-  const hlFrameMat = new THREE.MeshBasicMaterial({ color: 0xffe9a0, transparent: true, opacity: 0.95, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
+  const hlDestMat = new THREE.MeshBasicMaterial({ color: 0xffb300, transparent: true, opacity: 0.6, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
+  const hlHoverMat = new THREE.MeshBasicMaterial({ color: 0x5dffa0, transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
+  const hlPathMat = new THREE.MeshBasicMaterial({ color: 0x18b4ff, transparent: true, opacity: 0.5, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
+  const hlFrameMat = new THREE.MeshBasicMaterial({ color: 0xfff1b0, transparent: true, opacity: 1, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
   const hlFrameHoverMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 1, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
-  const gemGeo = new THREE.OctahedronGeometry(0.16, 0);
+  const beamGeo = new THREE.CylinderGeometry(0.34, 0.46, 2.4, 18, 1, true);
+  beamGeo.translate(0, 1.2, 0);
+  const beamMat = new THREE.MeshBasicMaterial({ color: 0xffd23f, transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, toneMapped: false });
+  const beamSelMat = new THREE.MeshBasicMaterial({ color: 0x5dffa0, transparent: true, opacity: 0.4, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, toneMapped: false });
+  const gemGeo = new THREE.OctahedronGeometry(0.26, 0);
   gemGeo.scale(1, 1.5, 1);
   const gemMat = new THREE.MeshStandardMaterial({ color: 0xffd23f, emissive: 0xffa800, emissiveIntensity: 0.9, metalness: 0.3, roughness: 0.3 });
   const faceGeoCache = new Map();
@@ -759,18 +763,21 @@ export function createBoard3D(container, options = {}) {
     if (!faceGeoCache.has(k)) faceGeoCache.set(k, topFaceGeometry(key, y, 0.02, frame));
     return faceGeoCache.get(k);
   }
-  let hl = { moves: [], onPick: null, byKey: new Map(), destMeshes: new Map(), hoverKey: null, pathMeshes: [], label: null };
+  const emptyHl = () => ({ moves: [], onPick: null, onSelect: null, byKey: new Map(), destMeshes: new Map(), beams: new Map(), hoverKey: null, selKey: null, pathMeshes: [], label: null, gems: [], sig: '' });
+  let hl = emptyHl();
 
   function clearPath() {
     for (const m of hl.pathMeshes) hlGroup.remove(m);
     hl.pathMeshes = [];
     if (hl.label) { hlGroup.remove(hl.label); hl.label.material.map.dispose(); hl.label.material.dispose(); hl.label = null; }
   }
+  /** Muestra el camino hacia `key` (vista previa con el ratón o destino seleccionado con un toque). */
   function setHover(key) {
     if (key === hl.hoverKey) return;
     if (hl.hoverKey && hl.destMeshes.get(hl.hoverKey)) {
       const old = hl.destMeshes.get(hl.hoverKey);
       old.material = hlDestMat; old.userData.frame.material = hlFrameMat;
+      const ob = hl.beams.get(hl.hoverKey); if (ob) ob.material = beamMat;
     }
     clearPath();
     hl.hoverKey = key;
@@ -778,6 +785,7 @@ export function createBoard3D(container, options = {}) {
     if (!key) return;
     const dm = hl.destMeshes.get(key);
     if (dm) { dm.material = hlHoverMat; dm.userData.frame.material = hlFrameHoverMat; }
+    const bm = hl.beams.get(key); if (bm) bm.material = beamSelMat;
     const mv = hl.moves[hl.byKey.get(key)];
     if (!mv) return;
     for (const c of mv.path || []) {
@@ -794,17 +802,38 @@ export function createBoard3D(container, options = {}) {
       sp.center.set(0.5, 0);
       sp.scale.set(0.42 * aspect, 0.42, 1);
       const p = key === '0' ? new THREE.Vector3(0, TOP, 0) : cellCenter(normCell(key));
-      sp.position.copy(p).add(new THREE.Vector3(0, key === '0' ? 3.4 : 2.15, 0));
+      sp.position.copy(p).add(new THREE.Vector3(0, key === '0' ? 3.4 : 2.6, 0));
       sp.renderOrder = 30;
       hlGroup.add(sp);
       hl.label = sp;
     }
   }
 
-  function highlightMoves(moves, onPick) {
+  /** Selecciona (o deselecciona con null) un destino por índice de movimiento, sin confirmar. */
+  function selectMove(index, notify = false) {
+    let key = null;
+    if (index != null) for (const [k, i] of hl.byKey) if (i === index) key = k;
+    hl.selKey = key;
+    setHover(key);
+    if (notify && hl.onSelect) hl.onSelect(key == null ? null : hl.byKey.get(key));
+  }
+
+  /**
+   * Resalta los destinos clicables. onPick(index) confirma el movimiento.
+   * opts: { onSelect(index|null) — un toque selecciona sin confirmar (la UI muestra «Mover aquí»),
+   *         frame: { top, bottom } px ocupados por la interfaz (para encuadrar los destinos) | false }
+   */
+  function highlightMoves(moves, onPick, opts = {}) {
+    const list = moves || [];
+    const sig = list.map((m) => normCell(m.dest)?.key).join('|');
+    if (sig && sig === hl.sig) { // mismos destinos: conserva selección y cámara
+      hl.moves = list; hl.onPick = onPick || null; hl.onSelect = opts.onSelect || null;
+      return;
+    }
     setHover(null);
     for (const m of [...hlGroup.children]) hlGroup.remove(m);
-    hl = { moves: moves || [], onPick: onPick || null, byKey: new Map(), destMeshes: new Map(), hoverKey: null, pathMeshes: [], label: null, gems: [] };
+    hl = emptyHl();
+    hl.moves = list; hl.onPick = onPick || null; hl.onSelect = opts.onSelect || null; hl.sig = sig;
     hl.moves.forEach((mv, i) => {
       const d = normCell(mv.dest);
       if (!d || hl.byKey.has(d.key)) return;
@@ -816,14 +845,136 @@ export function createBoard3D(container, options = {}) {
       mesh.userData.frame = frame;
       hlGroup.add(mesh, frame);
       hl.destMeshes.set(d.key, mesh);
-      const gem = new THREE.Mesh(gemGeo, gemMat);
       const p = d.key === '0' ? new THREE.Vector3(2.0, TOP, 2.5) : cellCenter(d);
-      gem.position.copy(p).add(new THREE.Vector3(0, 0.9, 0));
+      const beam = new THREE.Mesh(beamGeo, beamMat);
+      beam.position.copy(p);
+      beam.renderOrder = 5;
+      if (d.key === '0') beam.scale.set(2.2, 1.3, 2.2);
+      hlGroup.add(beam);
+      hl.beams.set(d.key, beam);
+      const gem = new THREE.Mesh(gemGeo, gemMat);
+      gem.position.copy(p).add(new THREE.Vector3(0, 1.25, 0));
       gem.userData.baseY = gem.position.y;
       gem.userData.phase = i * 0.7;
       hlGroup.add(gem);
       hl.gems.push(gem);
     });
+    if (hl.byKey.size && opts.frame !== false) frameMoves(opts.frame || {});
+  }
+
+  /** Encuadra los destinos resaltados (y la ficha del jugador) para que se vean grandes y tocables. */
+  let lastInsets = { top: 64, bottom: 0 };
+  function frameMoves(insets = {}) {
+    const pts = [];
+    for (const k of hl.byKey.keys()) {
+      if (k === '0') { pts.push(new THREE.Vector3(-R0 * 0.7, TOP, 0), new THREE.Vector3(R0 * 0.7, TOP, 0), new THREE.Vector3(0, TOP, -R0 * 0.7), new THREE.Vector3(0, TOP, R0 * 0.7)); }
+      else pts.push(cellCenter(normCell(k)));
+    }
+    const me = currentId != null ? pieces.get(currentId) : null;
+    if (me && !me.dead && me.group.visible) pts.push(me.group.position.clone().setY(TOP));
+    return framePoints(pts, insets);
+  }
+  /** ¿Están todos los puntos dentro de la pantalla (con margen)? */
+  function pointsVisible(pts, m = 0.85) {
+    const v = new THREE.Vector3();
+    const h = canvasEl.getBoundingClientRect().height || 1;
+    const yTop = Math.min(m, 1 - (2 * (lastInsets.top + 100)) / h); // deja sitio a la barra superior y a los avisos
+    const yBot = Math.max(-m, -1 + (2 * lastInsets.bottom) / h);
+    return pts.every((p) => { v.copy(p).project(camera); return v.z < 1 && Math.abs(v.x) < m && v.y < yTop && v.y > yBot; });
+  }
+  /** Encuadra una lista de puntos del tablero en la zona libre de la pantalla (insets = px ocupados por la UI). */
+  function framePoints(pts, insets = {}) {
+    if (!pts.length) return Promise.resolve();
+    lastInsets = { top: insets.top ?? 64, bottom: insets.bottom ?? 0 };
+    const rect = canvasEl.getBoundingClientRect();
+    const w = rect.width || 1, h = rect.height || 1;
+    const top = Math.max(0, insets.top ?? 64), bottom = Math.max(0, insets.bottom ?? 0);
+    const marg = Math.min(56, w * 0.09);
+    const nx0 = -1 + (2 * marg) / w, nx1 = 1 - (2 * marg) / w;
+    let ny1 = 1 - (2 * (top + 110)) / h, ny0 = -1 + (2 * (bottom + 26)) / h;
+    if (ny1 - ny0 < 0.5) { const c = (ny1 + ny0) / 2; ny1 = c + 0.25; ny0 = c - 0.25; }
+    // Dirección: la actual (acimut), algo más cenital para que las casillas sean fáciles de tocar.
+    const dir = camera.position.clone().sub(controls.target);
+    if (dir.lengthSq() < 1e-6) dir.set(0, 1, 1);
+    dir.normalize();
+    const minY = mobile ? 0.84 : 0.72;
+    if (dir.y < minY) { const xz = Math.hypot(dir.x, dir.z) || 1; const hh = Math.sqrt(1 - minY * minY); dir.set(dir.x / xz * hh, minY, dir.z / xz * hh); }
+    const cam = camera.clone();
+    const center = new THREE.Vector3();
+    for (const p of pts) center.add(p);
+    center.multiplyScalar(1 / pts.length);
+    const target = center.clone();
+    const tmp = new THREE.Vector3();
+    const bbox = (tgt, d) => {
+      cam.position.copy(tgt).addScaledVector(dir, d);
+      cam.lookAt(tgt);
+      cam.updateMatrixWorld(true);
+      let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+      for (const p of pts) {
+        tmp.copy(p).project(cam);
+        x0 = Math.min(x0, tmp.x); x1 = Math.max(x1, tmp.x); y0 = Math.min(y0, tmp.y); y1 = Math.max(y1, tmp.y);
+      }
+      return { x0, x1, y0, y1 };
+    };
+    const maxD = Math.max(HOME_POS.length() * 1.15, 20);
+    let lo = 9, hi = maxD;
+    const fits = (d) => { const b = bbox(target, d); return b.x1 - b.x0 <= (nx1 - nx0) * 0.92 && b.y1 - b.y0 <= (ny1 - ny0) * 0.92; };
+    if (fits(lo)) hi = lo;
+    else for (let i = 0; i < 24; i++) { const mid = (lo + hi) / 2; if (fits(mid)) hi = mid; else lo = mid; }
+    const dist = hi;
+    // Centra el encuadre en la zona libre de la pantalla (desplazando cámara y objetivo sobre el plano).
+    const ground = (nx, ny, out) => {
+      raycaster.setFromCamera(ndc.set(nx, ny), cam);
+      return raycaster.ray.intersectPlane(plane, out);
+    };
+    for (let it = 0; it < 3; it++) {
+      const b = bbox(target, dist);
+      const gb = ground((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, new THREE.Vector3());
+      const ga = ground((nx0 + nx1) / 2, (ny0 + ny1) / 2, new THREE.Vector3());
+      if (!gb || !ga) break;
+      target.add(gb.sub(ga).setY(0));
+    }
+    target.y = 0;
+    const pos = target.clone().addScaledVector(dir, dist);
+    return animateCamera(pos, target, 0.9);
+  }
+
+  // ---------- Objetivos atacables (paso de combate) ----------
+  const tgtGroup = new THREE.Group();
+  scene.add(tgtGroup);
+  const tgtRingGeo = new THREE.RingGeometry(0.52, 0.78, 40);
+  tgtRingGeo.rotateX(-Math.PI / 2);
+  const tgtMat = new THREE.MeshBasicMaterial({ color: 0xff2a2a, transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
+  const tgtBeamMat = new THREE.MeshBasicMaterial({ color: 0xff3030, transparent: true, opacity: 0.3, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, toneMapped: false });
+  const tgtConeGeo = new THREE.ConeGeometry(0.2, 0.42, 4);
+  tgtConeGeo.rotateX(Math.PI);
+  let targets = [];
+  let targetSig = '';
+  /** Resalta en rojo las fichas atacables (y las encuadra con el atacante). highlightTargets([]) limpia. */
+  function highlightTargets(ids, opts = {}) {
+    const sig = (ids || []).join('|');
+    if (sig === targetSig) return;
+    targetSig = sig;
+    for (const t of targets) tgtGroup.remove(t.obj);
+    targets = [];
+    for (const id of ids || []) {
+      const pc = pieces.get(id);
+      if (!pc || pc.dead) continue;
+      const g = new THREE.Group();
+      const ring = new THREE.Mesh(tgtRingGeo, tgtMat); ring.position.y = 0.04; ring.renderOrder = 6;
+      const beam = new THREE.Mesh(beamGeo, tgtBeamMat); beam.scale.set(1.1, 1.0, 1.1); beam.renderOrder = 6;
+      const cone = new THREE.Mesh(tgtConeGeo, tgtMat); cone.position.y = 2.3; cone.renderOrder = 6;
+      g.add(ring, beam, cone);
+      tgtGroup.add(g);
+      targets.push({ id, obj: g, cone });
+    }
+    if (opts.frame) lastInsets = { top: opts.frame.top ?? 64, bottom: opts.frame.bottom ?? 0 };
+    if (targets.length && opts.frame !== false) {
+      const pts = targets.map((t) => pieces.get(t.id).group.position.clone());
+      const me = currentId != null ? pieces.get(currentId) : null;
+      if (me && !me.dead) pts.push(me.group.position.clone());
+      if (!pointsVisible(pts, 0.8)) framePoints(pts, opts.frame || lastInsets);
+    }
   }
 
   // ---------- Selección con puntero (raycast contra el plano del tablero) ----------
@@ -844,31 +995,68 @@ export function createBoard3D(container, options = {}) {
     a = ((a % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
     return `${ring}:${Math.floor(a / STEP) % SECTORS}`;
   }
-  let down = null;
+  function screenOf(key) {
+    const rect = canvasEl.getBoundingClientRect();
+    const v = (key === '0' ? new THREE.Vector3(0, TOP, 0) : cellCenter(normCell(key))).project(camera);
+    if (v.z > 1) return null;
+    return { x: rect.left + (v.x + 1) / 2 * rect.width, y: rect.top + (1 - v.y) / 2 * rect.height };
+  }
+  /** Destino resaltado bajo el puntero o, si no, el más cercano dentro de un radio generoso en píxeles. */
+  function destNear(e, radius) {
+    const exact = cellAtEvent(e);
+    if (exact && hl.byKey.has(exact)) return exact;
+    let best = null, bd = Infinity;
+    for (const k of hl.byKey.keys()) {
+      const p = screenOf(k);
+      if (!p) continue;
+      const d = Math.hypot(p.x - e.clientX, p.y - e.clientY) - (k === '0' ? 40 : 0);
+      if (d < bd) { bd = d; best = k; }
+    }
+    return bd <= radius ? best : null;
+  }
+  const TAP_SLOP = 10;           // px: más movimiento = arrastre (rotar / zoom), no toque
+  const pointers = new Map();
+  let multiTouch = false;
   function onPointerMove(e) {
-    if (!hl.byKey.size || e.pointerType === 'touch') return;
-    const key = cellAtEvent(e);
-    setHover(key && hl.byKey.has(key) ? key : null);
+    const pt = pointers.get(e.pointerId);
+    if (pt && Math.hypot(e.clientX - pt.x, e.clientY - pt.y) > TAP_SLOP) pt.drag = true;
+    if (!hl.byKey.size || e.pointerType === 'touch' || pointers.size) return;
+    const key = destNear(e, 40);
+    setHover(key || hl.selKey);
   }
-  function onPointerDown(e) { down = { x: e.clientX, y: e.clientY, t: performance.now(), id: e.pointerId }; }
+  function onPointerDown(e) {
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, t: performance.now(), drag: false });
+    if (pointers.size > 1) multiTouch = true;
+  }
   function onPointerUp(e) {
-    if (!down || down.id !== e.pointerId) return;
-    const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y);
-    const dt = performance.now() - down.t;
-    down = null;
-    if (moved > 9 || dt > 700 || !hl.byKey.size) return;
-    const key = cellAtEvent(e);
-    if (!key || !hl.byKey.has(key)) { if (e.pointerType === 'touch') setHover(null); return; }
-    // Táctil: primer toque previsualiza el camino, segundo toque confirma (si hay un único destino, confirma directo).
-    if (e.pointerType === 'touch' && hl.hoverKey !== key && hl.byKey.size > 1) { setHover(key); return; }
+    const pt = pointers.get(e.pointerId);
+    pointers.delete(e.pointerId);
+    const wasMulti = multiTouch;
+    if (!pointers.size) multiTouch = false;
+    if (!pt || wasMulti || pt.drag || Math.hypot(e.clientX - pt.x, e.clientY - pt.y) > TAP_SLOP) return;
+    if (performance.now() - pt.t > 900 || !hl.byKey.size) return;
+    const touch = e.pointerType !== 'mouse';
+    const key = destNear(e, touch ? 48 : 40);
+    if (!key) {
+      if (touch && hl.selKey) selectMove(null, true);
+      return;
+    }
     const idx = hl.byKey.get(key);
-    const cb = hl.onPick;
-    if (cb) cb(idx);
+    // Ratón (con vista previa al pasar), destino único o segundo toque sobre el seleccionado: confirma.
+    // Táctil con varios destinos: el toque selecciona y la UI muestra «Mover aquí».
+    if (!touch || hl.byKey.size === 1 || hl.selKey === key || !hl.onSelect) {
+      const cb = hl.onPick;
+      if (cb) cb(idx);
+      return;
+    }
+    selectMove(idx, true);
   }
-  function onPointerLeave() { if (hl.byKey.size) setHover(null); }
+  function onPointerCancel(e) { pointers.delete(e.pointerId); if (!pointers.size) multiTouch = false; }
+  function onPointerLeave(e) { if (hl.byKey.size && e.pointerType === 'mouse') setHover(hl.selKey); }
   canvasEl.addEventListener('pointermove', onPointerMove);
   canvasEl.addEventListener('pointerdown', onPointerDown);
   canvasEl.addEventListener('pointerup', onPointerUp);
+  canvasEl.addEventListener('pointercancel', onPointerCancel);
   canvasEl.addEventListener('pointerleave', onPointerLeave);
 
   // ---------- Cámara ----------
@@ -952,7 +1140,108 @@ export function createBoard3D(container, options = {}) {
 
   function shakeCamera(amount = 0.3) { shake = Math.max(shake, amount); }
 
+  // Proyectiles: flecha (arco) o hacha giratoria (hacha arrojadiza).
+  function makeArrow() {
+    const g = new THREE.Group();
+    const wood = new THREE.MeshStandardMaterial({ color: 0x8a5a2b, roughness: 0.7 });
+    const steel = new THREE.MeshStandardMaterial({ color: 0xd8dde3, metalness: 0.8, roughness: 0.3 });
+    const feather = new THREE.MeshStandardMaterial({ color: 0xf2f2f2, roughness: 0.9, side: THREE.DoubleSide });
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 1.0, 6), wood);
+    shaft.rotation.z = -Math.PI / 2; // a lo largo de +X
+    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.2, 6), steel);
+    tip.rotation.z = -Math.PI / 2; tip.position.x = 0.58;
+    g.add(shaft, tip);
+    for (let i = 0; i < 3; i++) {
+      const f = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 0.09), feather);
+      f.position.x = -0.42;
+      f.rotation.x = (i / 3) * Math.PI;
+      g.add(f);
+    }
+    return g;
+  }
+
+  async function animRangedCombat(ev, rest) {
+    const A = pieces.get(ev.attackerId), D = pieces.get(ev.defenderId);
+    if (!A || !D) return;
+    const pa = A.group.position.clone(), pd = D.group.position.clone();
+    const flat = pd.clone().sub(pa); flat.y = 0;
+    const dist = Math.max(0.5, flat.length());
+    const dir = flat.clone().normalize();
+    const side = new THREE.Vector3().crossVectors(UP, dir).normalize();
+    const weapon = ev.weapon ?? A.weapon;
+    const isAxe = weapon === 2;
+    // Si el atacante o el objetivo quedan fuera de pantalla, encuadra a ambos antes del disparo.
+    if (!pointsVisible([pa, pd], 0.85)) await framePoints([pa, pd], lastInsets);
+    // Preparación (tensar / echar el brazo atrás)
+    await tweens.add(0.22, (k) => { A.body.scale.set(1 + 0.08 * k, 1 - 0.12 * k, 1 + 0.08 * k); A.group.position.copy(pa).addScaledVector(dir, -0.12 * k); });
+    A.body.scale.set(1, 1, 1);
+    const start = pa.clone().add(new THREE.Vector3(0, 1.0, 0)).addScaledVector(dir, 0.3);
+    const end = pd.clone().add(new THREE.Vector3(0, 0.75, 0));
+    if (ev.result === 'miss') end.addScaledVector(side, 0.75).addScaledVector(dir, 0.35).setY(TOP + 0.15);
+    const apex = isAxe ? 0.9 + dist * 0.18 : 1.3 + dist * 0.32;
+    let proj;
+    if (isAxe) { proj = makeSupplyItem(2); proj.scale.setScalar(2.4); }
+    else proj = makeArrow();
+    proj.traverse((o) => { o.castShadow = true; });
+    scene.add(proj);
+    const at = (u, out) => out.lerpVectors(start, end, u).setY(THREE.MathUtils.lerp(start.y, end.y, u) + 4 * apex * u * (1 - u));
+    const p1 = new THREE.Vector3(), p2 = new THREE.Vector3();
+    const q = new THREE.Quaternion(), X = new THREE.Vector3(1, 0, 0);
+    let lastTrail = 0;
+    const dur = (isAxe ? 0.55 : 0.5) + dist * 0.05;
+    await tweens.add(dur, (u) => {
+      at(u, p1);
+      proj.position.copy(p1);
+      if (isAxe) {
+        // gira sobre el eje perpendicular a la trayectoria
+        proj.quaternion.setFromUnitVectors(X, dir);
+        proj.rotateOnWorldAxis(side, -u * Math.PI * 2 * (2 + Math.round(dist / 3)));
+      } else {
+        at(Math.min(1, u + 0.02), p2);
+        const tan = p2.sub(p1);
+        if (tan.lengthSq() > 1e-8) { q.setFromUnitVectors(X, tan.normalize()); proj.quaternion.copy(q); }
+      }
+      if (u - lastTrail > 0.08) {
+        lastTrail = u;
+        fx.burst({ pos: p1.clone(), count: 3, speed: 0.3, colors: isAxe ? [0xd8dde3] : [0xfff3c4], size: 0.12, life: 0.4, gravity: 0 });
+      }
+    }, ease.linear);
+    const hit = proj.position.clone();
+    fx.burst({ pos: hit, count: ev.result === 'miss' ? 25 : 55, speed: ev.result === 'miss' ? 2.5 : 4.5, colors: ev.result === 'miss' ? [0xa08060, 0xd0c0a0] : [0xffe28a, 0xffa53c, 0xffffff], size: 0.2, life: 0.7, gravity: 7 });
+    shakeCamera(ev.result === 'miss' ? 0.08 : 0.22);
+    fx.floatText(String(ev.atk), pa.clone().add(new THREE.Vector3(0, 1.9, 0)), { color: '#ffb347', height: 0.6 });
+    fx.floatText(String(ev.def), pd.clone().add(new THREE.Vector3(0, 1.9, 0)), { color: '#7cc7ff', height: 0.6 });
+    const axis = side.clone();
+    const pushTo = pd.clone().addScaledVector(dir, 0.22);
+    if (ev.result !== 'miss') {
+      await tweens.add(0.35, (k) => {
+        const s = Math.sin(k * Math.PI);
+        D.body.quaternion.setFromAxisAngle(axis, 0.45 * s);
+        D.group.position.lerpVectors(pd, pushTo, s);
+        proj.position.copy(hit).addScaledVector(dir, 0.22 * s);
+      }, ease.out);
+      D.body.quaternion.identity();
+    } else {
+      await tweens.wait(0.25);
+    }
+    const txt = ev.result === 'kill' ? '¡Eliminado!' : ev.result === 'wound' ? '¡Herido!' : '¡Falla!';
+    const col = ev.result === 'kill' ? '#ff4040' : ev.result === 'wound' ? '#ff8a3d' : '#d0d6de';
+    fx.floatText(txt, pd.clone().add(new THREE.Vector3(0, 2.4, 0)), { color: col, height: 0.5, life: 1.8 });
+    if (ev.result === 'wound') {
+      D.wounded = true;
+      fx.burst({ pos: pd.clone().add(new THREE.Vector3(0, 0.6, 0)), count: 30, speed: 2.5, colors: [0xff2a2a, 0xff6b6b], size: 0.2, life: 0.8, gravity: 4 });
+    }
+    // El proyectil se desvanece
+    const mats = [];
+    proj.traverse((o) => { if (o.material) { o.material = o.material.clone(); o.material.transparent = true; mats.push(o.material); } });
+    await tweens.add(0.5, (k) => { for (const m of mats) m.opacity = 1 - k; });
+    scene.remove(proj);
+    proj.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); });
+    if (ev.result === 'kill' && !hasLaterDeath(rest, D.id)) await animDeath({ playerId: D.id });
+  }
+
   async function animCombat(ev, rest) {
+    if (ev.ranged) return animRangedCombat(ev, rest);
     const A = pieces.get(ev.attackerId), D = pieces.get(ev.defenderId);
     if (!A || !D) return;
     const pa = A.group.position.clone(), pd = D.group.position.clone();
@@ -1405,10 +1694,25 @@ export function createBoard3D(container, options = {}) {
 
     // Pulsos
     const pulse = 0.5 + 0.5 * Math.sin(elapsed * 4.5);
-    hlDestMat.opacity = 0.25 + 0.35 * pulse;
-    hlFrameMat.opacity = 0.6 + 0.4 * pulse;
-    hlPathMat.opacity = 0.3 + 0.15 * pulse;
-    hlHoverMat.opacity = 0.7 + 0.25 * pulse;
+    hlDestMat.opacity = 0.45 + 0.4 * pulse;
+    hlFrameMat.opacity = 0.75 + 0.25 * pulse;
+    hlPathMat.opacity = 0.4 + 0.2 * pulse;
+    hlHoverMat.opacity = 0.75 + 0.2 * pulse;
+    beamMat.opacity = 0.14 + 0.16 * pulse;
+    beamSelMat.opacity = 0.3 + 0.2 * pulse;
+    if (targets.length) {
+      tgtMat.opacity = 0.6 + 0.4 * pulse;
+      tgtBeamMat.opacity = 0.15 + 0.2 * pulse;
+      for (const t of targets) {
+        const pc = pieces.get(t.id);
+        if (!pc || pc.dead || !pc.group.visible) { t.obj.visible = false; continue; }
+        t.obj.visible = true;
+        t.obj.position.copy(pc.group.position);
+        t.obj.scale.setScalar(pc.group.scale.x * (1 + 0.08 * pulse));
+        t.cone.position.y = 2.3 + 0.15 * Math.sin(elapsed * 5);
+        t.cone.rotation.y += dt * 2;
+      }
+    }
     if (hl.gems) for (const g of hl.gems) { g.rotation.y += dt * 2; g.position.y = g.userData.baseY + Math.sin(elapsed * 3 + g.userData.phase) * 0.12; }
     gemMat.emissiveIntensity = 0.6 + 0.6 * pulse;
     for (const pc of pieces.values()) {
@@ -1539,6 +1843,7 @@ export function createBoard3D(container, options = {}) {
     canvasEl.removeEventListener('pointerdown', onPointerDown);
     canvasEl.removeEventListener('pointerup', onPointerUp);
     canvasEl.removeEventListener('pointerleave', onPointerLeave);
+    canvasEl.removeEventListener('pointercancel', onPointerCancel);
     controls.dispose();
     tweens.finishAll();
     fx.clear();
@@ -1562,6 +1867,9 @@ export function createBoard3D(container, options = {}) {
     setState,
     playEvents,
     highlightMoves,
+    highlightTargets,
+    selectMove: (index) => selectMove(index, false),
+    frameMoves,
     focusPlayer,
     dispose,
     // extras opcionales

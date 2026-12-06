@@ -257,7 +257,7 @@ async function leaveToMenu(force = false) {
   app.lastHandoffId = null; app.busy = false;
   app.victoryEl?.remove(); app.victoryEl = null;
   document.querySelectorAll('.handoff').forEach((e) => e.remove());
-  if (app.board) { app.board.highlightMoves([], () => {}); }
+  if (app.board) clearBoardMarks();
   document.body.classList.remove('is-night');
   hideNetBanner();
   if (new URLSearchParams(location.search).has('sala')) {
@@ -368,7 +368,7 @@ const playerById = (state, id) => state?.players.find((p) => p.id === id);
 async function processUpdate({ state, events = [], sync }, fast) {
   if (!app.board || !app.hud) await sleep(50);
   app.busy = true;
-  app.board.highlightMoves([], () => {});
+  clearBoardMarks();
   if (app.shownState) renderHud(app.shownState);
   const prev = app.shownState || state;
   try {
@@ -437,7 +437,10 @@ function eventToast(ev, prev, next) {
   switch (ev.type) {
     case 'combat': {
       const r = { kill: 'lo mata', wound: 'lo hiere', miss: 'falla' }[ev.result] || ev.result;
-      toast(`⚔ ${name(ev.attackerId)} ataca a ${name(ev.defenderId)}: ${ev.atk} contra ${ev.def} — ${r}`, ev.result === 'miss' ? 'info' : 'bad', 4200);
+      const how = !ev.ranged ? `⚔ ${name(ev.attackerId)} ataca a ${name(ev.defenderId)}`
+        : ev.weapon === 2 ? `🪓 ${name(ev.attackerId)} lanza su hacha a ${name(ev.defenderId)} (${ev.distance} ${ev.distance === 1 ? 'casilla' : 'casillas'})`
+          : `🏹 ${name(ev.attackerId)} dispara a ${name(ev.defenderId)} (${ev.distance} ${ev.distance === 1 ? 'casilla' : 'casillas'})`;
+      toast(`${how}: ${ev.atk} contra ${ev.def} — ${r}`, ev.result === 'miss' ? 'info' : 'bad', 4200);
       break;
     }
     case 'death': toast(`☠ ${name(ev.playerId)} ha caído${ev.cause ? ` (${ev.cause})` : ''}`, 'bad', 4500); break;
@@ -507,12 +510,50 @@ function renderHud(state) {
   if (state.phase === 'playing' && t.step === 'escape') app.hud.showBanner('¡Huye de la niebla!', 'danger');
   else if (state.phase === 'playing' && state.isNight && t.step === 'roll' && cur && cur.status !== 'dead') app.hud.showBanner('☕ Café: te mueves mientras los demás duermen', 'night');
   else app.hud.showBanner(null);
-  // Movimientos clicables en el tablero
+  // Movimientos clicables en el tablero (un toque selecciona y muestra «Mover aquí»; el botón confirma)
   if (!app.busy && ctrl && ['move', 'startChoice', 'escape'].includes(t.step) && t.moves?.length) {
-    app.board.highlightMoves(t.moves, (index) => dispatch({ type: 'CHOOSE_MOVE', index }));
+    const sig = `${state.currentIndex}|${t.step}|${t.moves.map((m) => m.dest.ring + ':' + m.dest.sector).join(',')}`;
+    if (sig !== app.moveSig) {
+      app.moveSig = sig;
+      app.hud.showMoveConfirm(null);
+      // En móvil, los paneles desplegables no deben tapar el tablero al elegir casilla.
+      if (window.innerWidth <= 900) { app.hud.toggleTributes(false); app.hud.toggleLog(false); }
+    }
+    app.board.highlightMoves(t.moves, (index) => dispatch({ type: 'CHOOSE_MOVE', index }), {
+      onSelect: (index) => onMoveSelected(state, index),
+      frame: app.hud.boardInsets(),
+    });
   } else if (!app.busy) {
+    app.moveSig = null;
     app.board.highlightMoves([], () => {});
+    app.hud.showMoveConfirm(null);
   }
+  // Fichas atacables (en rojo) durante el paso de combate
+  if (!app.busy && state.phase === 'playing' && t.step === 'combat') app.board.highlightTargets?.(t.targets || [], { frame: app.hud.boardInsets() });
+  else if (!app.busy) app.board.highlightTargets?.([]);
+}
+
+/** Destino tocado en el tablero: muestra «Mover aquí» / «Cancelar». */
+function onMoveSelected(state, index) {
+  if (index == null) { app.hud.showMoveConfirm(null); return; }
+  const m = state.turn?.moves?.[index];
+  if (!m) return;
+  const d = m.dest;
+  const where = !d || d.ring === 0 ? 'Cornucopia' : `Anillo ${d.ring} · Sector ${d.sector + 1}`;
+  const here = state.players.filter((p) => p.status !== 'dead' && p.id !== state.players[state.currentIndex]?.id && p.ring === d.ring && (d.ring === 0 || p.sector === d.sector));
+  app.hud.showMoveConfirm({
+    title: where,
+    sub: (here.length ? `⚔ ${here.map((p) => p.name).join(', ')} · ` : '') + (m.label || ''),
+    onConfirm: () => dispatch({ type: 'CHOOSE_MOVE', index }),
+    onCancel: () => { app.board.selectMove?.(null); app.hud.showMoveConfirm(null); },
+  });
+}
+
+function clearBoardMarks() {
+  app.moveSig = null;
+  app.board?.highlightMoves([], () => {});
+  app.board?.highlightTargets?.([]);
+  app.hud?.showMoveConfirm(null);
 }
 
 function hudCtx(state, extra = {}) {
@@ -555,7 +596,7 @@ function dispatch(action) {
   if (app.busy || !app.session) return;
   if (!controllableNow(app.shownState)) { toast('No es tu turno.', 'bad'); return; }
   app.busy = true;
-  app.board.highlightMoves([], () => {});
+  clearBoardMarks();
   renderHud(app.shownState);
   app.session.dispatch(action);
   // Si no llega respuesta (p.ej. red lenta), reactivar controles más tarde.

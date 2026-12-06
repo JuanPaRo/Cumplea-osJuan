@@ -4,6 +4,8 @@ Juego de mesa digital, original, de supervivencia en una arena circular en 3D. D
 
 - Tablero 3D con three.js: 15 anillos, 24 sectores y la Cornucopia en el centro.
 - Ciclo de día y noche.
+- Combate cuerpo a cuerpo y **a distancia** (Arco: 4 casillas; Hacha arrojadiza: 2), con proyectiles animados.
+- Pensado también para el móvil: tocas la casilla iluminada, la cámara se acerca a tus destinos y confirmas con «Mover aquí».
 - Partidas locales (pasar el dispositivo), online con **sala en la nube** (Firebase Realtime Database, sin anfitrión) o directa entre navegadores (P2P), y con bots.
 - Sin compilación: HTML + módulos ES. Funciona como sitio estático (GitHub Pages).
 - Todo en español.
