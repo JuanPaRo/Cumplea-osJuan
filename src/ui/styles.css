@@ -401,3 +401,22 @@ body.is-night .panel { border-color: rgba(109,140,255,.28); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
 }
+
+/* ---- Sala en la nube: selector de conexión, presencia e indicador de red ---- */
+.net-chooser { margin-top: 12px; font-size: .88rem; }
+.net-chooser summary { cursor: pointer; color: var(--muted); }
+.net-opts { display: grid; gap: 6px; margin-top: 8px; }
+.net-opt { display: flex; gap: 8px; align-items: flex-start; padding: 8px 10px; border-radius: 10px; background: rgba(255,255,255,.04); cursor: pointer; }
+.net-opt span { display: grid; gap: 2px; }
+.net-opt.disabled { opacity: .45; cursor: not-allowed; }
+.net-warn { margin: 8px 0 0; }
+.tag-off { display: inline-flex; align-items: center; gap: 4px; text-transform: none; letter-spacing: 0; background: rgba(140,140,150,.16); color: #b9b6c4; }
+.pres-dot { width: 7px; height: 7px; border-radius: 50%; background: #8a8794; display: inline-block; }
+.kick-btn { margin-left: auto; opacity: .6; }
+.kick-btn:hover { opacity: 1; }
+#net-dot { position: fixed; left: 10px; bottom: 10px; z-index: 95; display: flex; align-items: center; gap: 6px; padding: 4px 8px; border-radius: 999px; background: rgba(10,9,14,.55); font-size: .75rem; color: #ddd; pointer-events: none; }
+#net-dot i { width: 9px; height: 9px; border-radius: 50%; background: #2fae64; box-shadow: 0 0 6px #2fae64; }
+#net-dot[data-level="flaky"] i { background: #f2c230; box-shadow: 0 0 6px #f2c230; animation: netpulse 1s infinite alternate; }
+#net-dot[data-level="down"] i { background: #e5484d; box-shadow: 0 0 6px #e5484d; }
+#net-dot .net-dot-txt:empty { display: none; }
+@keyframes netpulse { to { opacity: .35; } }

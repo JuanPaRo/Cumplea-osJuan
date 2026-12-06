@@ -4,7 +4,7 @@ Juego de mesa digital, original, de supervivencia en una arena circular en 3D. D
 
 - Tablero 3D con three.js: 15 anillos, 24 sectores y la Cornucopia en el centro.
 - Ciclo de día y noche.
-- Partidas locales (pasar el dispositivo), online entre navegadores (P2P) y con bots.
+- Partidas locales (pasar el dispositivo), online con **sala en la nube** (Firebase Realtime Database, sin anfitrión) o directa entre navegadores (P2P), y con bots.
 - Sin compilación: HTML + módulos ES. Funciona como sitio estático (GitHub Pages).
 - Todo en español.
 
@@ -57,14 +57,20 @@ Todas las rutas son relativas y las librerías están en `vendor/`, así que no 
 ## Multijugador
 
 - **Local**: todos en el mismo dispositivo, pasándolo en cada turno.
-- **Online**: se usa [PeerJS](https://peerjs.com/) (WebRTC) para conectar los navegadores directamente (P2P).
-  - Quien **crea la sala** es el **anfitrión autoritativo**: ejecuta el motor del juego (incluidos los dados) y envía el estado completo a todos tras cada acción.
-  - Los demás **se unen con el código de sala** y solo envían sus acciones (`{type:'action', action}`); reciben `{type:'state', state, events}`.
-  - El código de sala es el id del peer del anfitrión (con el prefijo `arena-`).
-  - Para encontrarse, los navegadores usan por defecto el **broker público gratuito de PeerJS**. No hace falta servidor propio; si quieres uno, puedes desplegar `peerjs-server` y apuntar la configuración de `src/net/` a él.
-  - El anfitrión debe mantener la pestaña abierta: si la cierra, la partida termina.
+- **Online con sala en la nube (por defecto)**: la partida vive en **Firebase Realtime Database** (plan gratuito). No hay anfitrión: si cualquiera cierra la app, se queda sin cobertura o mira una notificación, la partida sigue y al volver se resincroniza.
+  - **Configuración (una sola vez)**: sigue [docs/FIREBASE.md](docs/FIREBASE.md) y pega tu configuración en `src/net/firebase-config.js`. Las reglas de seguridad están en `database.rules.json`.
+  - Modelo: `rooms/{CÓDIGO}` con `meta`, `players`, `presence` (con `.info/connected` + `onDisconnect`), `autoplay`, `kicked` y `game = { version, stateJson, eventsJson, actor, at }`. El estado se guarda como texto JSON porque RTDB elimina los arrays vacíos y los `null`.
+  - Cada jugada es un `runTransaction` sobre `game`: dentro se vuelve a validar el turno con el motor (`applyAction`) y se escribe `version + 1`. Las reglas impiden saltarse versiones.
+  - Todos escuchan `game`: si llega la versión siguiente se animan sus eventos; si se saltan varias (volviste de segundo plano) se pinta el estado directamente.
+  - **Bots**: los mueve el «conductor» (el cliente conectado y visible con el identificador menor); si no actúa en 8 s, lo hace cualquier otro. La transacción comprueba la versión, así que un bot nunca mueve dos veces.
+  - **Ausentes**: no se les sustituye enseguida. Tras 3 minutos ausente en su turno, los demás pueden pulsar «Jugar por X (IA)». El creador puede expulsar.
+  - Reconexión automática al volver a la pestaña (`visibilitychange`, `online`, `pageshow`) y al reabrir la página (se recuerda la última sala; también vale el enlace `?sala=CÓDIGO`).
+  - El SDK está empaquetado en `vendor/firebase.js` (firebase/app + firebase/database, con esbuild) para no depender de un CDN.
+  - Pruebas con el emulador: `npx firebase-tools emulators:start --only database --project demo-arena` y abrir el juego con `?fbemu=127.0.0.1:9000`.
+- **Online directo (alternativo)**: [PeerJS](https://peerjs.com/) (WebRTC) conecta los navegadores directamente (P2P). Se elige en «Conexión online» del menú, y se usa automáticamente si la nube no está configurada.
+  - Quien **crea la sala** es el **anfitrión autoritativo**: ejecuta el motor y envía el estado a todos. Debe mantener la pestaña abierta y en primer plano: si la cierra, la partida termina.
   - Algunas redes muy restrictivas (NAT simétrico, cortafuegos corporativos) pueden impedir la conexión P2P.
-- **Bots**: el anfitrión (o el dispositivo local) juega por ellos con una IA sencilla.
+- **Bots** en local: el propio dispositivo juega por ellos con una IA sencilla.
 
 ## Estructura del proyecto
 
@@ -74,11 +80,13 @@ src/main.js           arranque e integración
 src/engine/           lógica del juego pura, sin DOM (reglas, turnos, combate, cartas, IA)
 src/engine/config.js  parámetros ajustables (p. ej. frecuencia de la noche)
 src/render/           escena 3D con three.js (tablero, fichas, animaciones, día/noche)
-src/net/              multijugador con PeerJS
+src/net/              multijugador: sala en la nube (Firebase) y conexión directa (PeerJS)
 src/ui/               HUD, lobby, dados, ventanas y estilos
 src/data/supplies.js  suministros de la Cornucopia
 src/data/cards.js     mazos de cartas
-vendor/               three.js y PeerJS incluidos (sin CDN)
+vendor/               three.js, PeerJS y Firebase incluidos (sin CDN)
+database.rules.json   reglas de seguridad de Firebase Realtime Database
+docs/FIREBASE.md      cómo activar la sala en la nube (paso a paso)
 docs/GUIA.md          reglas para jugadores
 docs/CARTAS-PLANTILLA.md  plantilla para que el diseñador envíe cartas
 tests/                pruebas del motor (node --test)
@@ -133,4 +141,4 @@ Para añadir un efecto nuevo hay que implementarlo en `src/engine/` y añadir un
 
 ## Licencia y créditos
 
-Juego original. three.js (MIT) y PeerJS (MIT) se incluyen en `vendor/` con sus licencias.
+Juego original. three.js (MIT), PeerJS (MIT) y el SDK web de Firebase (Apache-2.0) se incluyen en `vendor/`.

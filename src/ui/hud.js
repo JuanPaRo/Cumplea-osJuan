@@ -112,6 +112,10 @@ export class Hud {
       if (p.skipTurns > 0 && !dead) items.append(h('span', { class: 'chip chip-skip', title: 'Turnos que perderá' }, `Pierde ${p.skipTurns} t`));
       if (p.atkBonus) items.append(h('span', { class: 'chip chip-gold' }, `+${p.atkBonus} atq`));
       const offline = ctx.mode !== 'local' && conn.has(p.id) && !conn.get(p.id) && !p.isBot;
+      const absent = offline && ctx.absentText ? ctx.absentText(p.id) : null;
+      const auto = ctx.autoplay && ctx.autoplay[p.id];
+      const kick = !dead && ctx.canKick && ctx.canKick(p.id)
+        ? h('button', { class: 'icon-btn small kick-btn', title: `Expulsar a ${p.name}`, 'aria-label': `Expulsar a ${p.name}`, onclick: () => ctx.onKick(p.id) }, '✕') : null;
       const li = h('li', { class: 'trib' + (i === state.currentIndex && state.phase === 'playing' ? ' current' : '') + (dead ? ' dead' : '') + (p.id === ctx.myId ? ' me' : '') },
         h('span', { class: 'trib-dot', style: { background: p.color } }),
         h('div', { class: 'trib-main' },
@@ -119,8 +123,9 @@ export class Hud {
             h('span', { class: 'trib-name' }, p.name),
             p.isBot ? h('span', { class: 'tag' }, 'bot') : null,
             p.id === ctx.myId ? h('span', { class: 'tag tag-gold' }, 'tú') : null,
-            offline ? h('span', { class: 'tag tag-red' }, 'sin conexión') : null,
-            status),
+            offline ? h('span', { class: 'tag tag-off', title: 'Desconectado' }, h('span', { class: 'pres-dot' }), absent || 'sin conexión') : null,
+            auto ? h('span', { class: 'tag' }, 'IA') : null,
+            status, kick),
           h('div', { class: 'trib-pos' }, cellText(p)),
           items));
       this.tribList.append(li);
@@ -158,6 +163,7 @@ export class Hud {
     }
     if (!ctx.controllable) {
       panel.append(h('div', { class: 'turn-wait' }, h('span', { class: 'spinner' }), ctx.waitingText || `Turno de ${cur.name}…`));
+      if (ctx.playFor) panel.append(h('div', { class: 'actions' }, h('button', { class: 'btn', id: 'btn-play-for', onclick: (e) => { e.currentTarget.disabled = true; ctx.playFor.onClick(); } }, `Jugar por ${ctx.playFor.name} (IA)`)));
       return;
     }
     const acts = ctx.actions || [];

@@ -9,3 +9,10 @@ Thumbs.db
 coverage/
 test-results/
 playwright-report/
+# Firebase (emulador / CLI)
+.firebase/
+firebase-debug.log*
+database-debug.log*
+ui-debug.log*
+firebase.json
+.firebaserc

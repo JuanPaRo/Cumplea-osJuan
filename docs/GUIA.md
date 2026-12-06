@@ -246,9 +246,23 @@ Gana el **último tributo vivo**. ¡Que la suerte de los dados te acompañe!
 ### Modos de juego
 
 - **Local (pasar y jugar)**: todos juegan en el mismo dispositivo. Cuando acabe tu turno, pasa el móvil, tableta u ordenador al siguiente jugador.
-- **Crear sala online**: la app genera un **código de sala**. Compártelo con tus amigos. Tu dispositivo hace de anfitrión, así que mantenlo abierto durante toda la partida.
-- **Unirse con código**: escribe el código que te ha pasado el anfitrión y entra en su sala.
-- **Bots**: puedes añadir jugadores controlados por el ordenador para completar la mesa, tanto en local como online.
+- **Crear sala online**: la app genera un **código de sala** de 5 letras. Pulsa **Compartir invitación** (o **Copiar enlace de invitación**) y mándalo por WhatsApp: tus amigos solo tienen que abrir el enlace, escribir su nombre y pulsar **Entrar**.
+- **Unirse con código**: escribe el código que te han pasado y pulsa **Entrar** (o abre directamente el enlace de invitación).
+- **Bots**: en la sala de espera cualquiera puede añadir jugadores controlados por el ordenador. Quien creó la sala pulsa **Empezar partida**.
+
+### La sala en la nube (recomendado)
+
+La partida se guarda en un servidor en la nube, no en el móvil de nadie. Por eso:
+
+- Puedes **mirar una notificación, contestar un mensaje o apagar la pantalla** sin perder nada: al volver, la app se pone al día sola (verás el aviso «Te reconectaste»).
+- **Nadie pierde su turno por salir un momento.** Si a alguien le toca y no está, los demás esperan. En la lista de tributos aparece con un punto gris y «ausente hace…».
+- Si alguien lleva **más de 3 minutos ausente en su turno**, a los demás les aparece el botón **Jugar por… (IA)**: el ordenador jugará por él hasta que vuelva. En cuanto vuelve, recupera el control.
+- **Si quien creó la sala se va, la partida sigue.**
+- Si cierras la app sin querer, vuelve a abrir el enlace del juego: **entrarás solo en tu partida**, con tu mismo tributo (en el mismo móvil y navegador).
+- Quien creó la sala puede **expulsar** a un jugador (botón ✕ junto a su nombre); la IA jugará por su tributo.
+- Abajo a la izquierda hay un punto de conexión: **verde** = conectado, **ámbar** = reconectando, **rojo** = sin conexión. Si juegas sin conexión un momento, tu jugada se envía al volver.
+
+Si la sala en la nube no está configurada, el menú lo avisa y se usa la **conexión directa entre dispositivos**: en ese modo el que crea la sala hace de anfitrión y debe mantener la app abierta y en primer plano durante toda la partida. Puedes elegir el tipo de conexión en **Conexión online**, debajo de los botones del menú.
 
 ### Controles
 

@@ -116,7 +116,12 @@ export function createBoard3D(container) -> {
 }
 ```
 ## Red (src/net/)
-Host autoritativo con PeerJS: el host ejecuta `applyAction` (RNG del host) y difunde `{type:'state', state, events}`.
+**Por defecto: sala en la nube sin anfitrión** (`src/net/firebase-session.js`, Firebase Realtime Database, config en
+`src/net/firebase-config.js`, reglas en `database.rules.json`, guía en `docs/FIREBASE.md`). Cada acción es un
+`runTransaction` sobre `rooms/{CODE}/game = {version, stateJson, eventsJson, actor, at}` que revalida con `applyAction`.
+Bots: los mueve el cliente conectado con clientId menor (o cualquiera tras 8 s). Ausentes: «Jugar por X (IA)» tras 3 min.
+
+Alternativa: host autoritativo con PeerJS: el host ejecuta `applyAction` (RNG del host) y difunde `{type:'state', state, events}`.
 Clientes envían `{type:'action', action}`. Lobby con código de sala (id del peer del host con prefijo `arena-`).
 Modos: **Local (mismo dispositivo, pasar y jugar)**, **Crear sala online**, **Unirse con código**, y bots.
 

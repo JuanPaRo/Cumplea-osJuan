@@ -10,9 +10,17 @@ import { COLORS, firstFreeColor, botName } from './ui/colors.js';
 import { applyImage, ASSET } from './ui/assets.js';
 import { LocalSession, HostSession, ClientSession, getClientId } from './net/session.js';
 import { normalizeCode } from './net/transport.js';
+import { resolveFirebaseConfig, firebaseConfigProblem } from './net/firebase-config.js';
 
 const params = new URLSearchParams(location.search);
 const FORCE_2D = params.get('board') === '2d';
+const FB = resolveFirebaseConfig();           // null si la sala en la nube no está configurada
+let fbModule = null;                          // se carga bajo demanda (vendor/firebase.js)
+async function loadFb() { return fbModule || (fbModule = await import('./net/firebase-session.js')); }
+function netMode() {
+  if (!FB) return 'p2p';
+  try { return localStorage.getItem('arena-net-mode') === 'p2p' ? 'p2p' : 'cloud'; } catch (e) { return 'cloud'; }
+}
 
 /* ------------------------------------------------------------------ */
 /* Carga de dependencias (motor y tablero de los otros módulos)          */
@@ -77,7 +85,8 @@ function showMenu() {
     onHost: createRoom,
     onJoin: joinRoom,
     onRules: openRules,
-  }, { joinCode: normalizeCode(params.get('sala') || '') });
+    onNetMode: (m) => { try { localStorage.setItem('arena-net-mode', m); } catch (e) { /* */ } },
+  }, { joinCode: normalizeCode(params.get('sala') || ''), netMode: netMode(), cloudAvailable: !!FB, cloudProblem: firebaseConfigProblem() });
 }
 
 function showLobby() {
@@ -86,11 +95,13 @@ function showLobby() {
   const s = app.session;
   renderLobby(screens, {
     mode: s.mode, code: s.code, online: s.online, players: app.lobby, myId: s.myId,
+    isCreator: s.mode === 'fb' ? s.isCreator : undefined,
+    canRemove: s.mode === 'fb' ? (id) => s.canRemove(id) : undefined,
   }, {
     onBack: leaveToMenu,
-    onStart: () => {
+    onStart: async () => {
       if (s.mode === 'local') s.start();
-      else if (!s.start()) toast('Se necesitan al menos 2 jugadores.', 'bad');
+      else if (!(await s.start())) toast('Se necesitan al menos 2 jugadores.', 'bad');
     },
     onAddBot: () => {
       if (s.mode === 'local') {
@@ -111,12 +122,21 @@ function showLobby() {
     onCopy: (text) => {
       navigator.clipboard?.writeText(text).then(() => toast('Copiado al portapapeles', 'good', 1800), () => toast(text, 'info', 6000));
     },
+    onShare: (url, code) => {
+      const data = { title: 'Arena de la Cornucopia', text: `¡Únete a mi partida! Código de sala: ${code}`, url };
+      if (navigator.share) navigator.share(data).catch(() => {});
+      else navigator.clipboard?.writeText(url).then(() => toast('Enlace de invitación copiado', 'good', 1800), () => toast(url, 'info', 6000));
+    },
   });
 }
 
 function bindSession(s) {
   app.session = s;
-  s.on('lobby', (players) => { app.lobby = players; if (app.screen === 'lobby') showLobby(); });
+  s.on('lobby', (players) => {
+    app.lobby = players;
+    if (app.screen === 'lobby') showLobby();
+    else if (app.screen === 'game' && !app.busy && app.hud && app.shownState) refreshHud();
+  });
   s.on('state', (upd) => onStateUpdate(upd));
   s.on('error', (msg) => { toast(msg, 'bad'); app.busy = false; refreshHud(); });
   s.on('status', onNetStatus);
@@ -135,7 +155,58 @@ function startLocal() {
   s.setPlayers([{ id: app.me.id, name: app.me.name, color: app.me.color, isBot: false }]);
 }
 
+function showConnecting(text) {
+  screens.innerHTML = '';
+  screens.append(h('div', { class: 'screen' }, h('div', { class: 'menu-card center' }, h('span', { class: 'spinner' }), ' ' + text)));
+}
+
+/** Sala en la nube (Firebase): crear. */
+async function createRoomCloud() {
+  showConnecting('Creando sala en la nube…');
+  try {
+    const { FirebaseSession } = await loadFb();
+    const s = new FirebaseSession(app.engine, { name: app.me.name, color: app.me.color }, FB);
+    bindSession(s);
+    app.lobby = [];
+    await withTimeout(s.create(), 8000, CLOUD_FAIL);
+    showLobby();
+  } catch (e) {
+    console.error(e);
+    app.session?.leave(); app.session = null;
+    toast(e.message || 'No se pudo crear la sala.', 'bad', 6000);
+    showMenu();
+  }
+}
+
+/** Sala en la nube (Firebase): unirse. Devuelve 'ok' | 'notfound' | 'neterror' | 'error'. */
+async function joinRoomCloud(code, { silent = false } = {}) {
+  showConnecting(`Entrando en la sala ${code}…`);
+  try {
+    const { FirebaseSession } = await loadFb();
+    const s = new FirebaseSession(app.engine, { name: app.me.name, color: app.me.color }, FB);
+    bindSession(s);
+    app.lobby = [];
+    await withTimeout(s.join(code), 8000, CLOUD_FAIL);
+    if (!s.state) showLobby();
+    return 'ok';
+  } catch (e) {
+    app.session?.leave(); app.session = null;
+    showMenu();
+    if (e.notFound) return 'notfound';
+    if (e.message === CLOUD_FAIL) { if (!silent) app.cloudError = e.message; return 'neterror'; }
+    if (!silent) toast(e.message || 'No se pudo entrar en la sala.', 'bad', 6000);
+    return 'error';
+  }
+}
+
+const CLOUD_FAIL = 'No se pudo conectar con el servidor de la partida: revisa tu conexión a internet o «databaseURL» en src/net/firebase-config.js (ver docs/FIREBASE.md). También puedes elegir «Directa entre dispositivos» en «Conexión online».';
+function withTimeout(p, ms, msg) {
+  let t;
+  return Promise.race([p, new Promise((_, rej) => { t = setTimeout(() => rej(new Error(msg)), ms); })]).finally(() => clearTimeout(t));
+}
+
 async function createRoom() {
+  if (netMode() === 'cloud') return createRoomCloud();
   const s = new HostSession(app.engine, { id: app.me.id, name: app.me.name, color: app.me.color });
   bindSession(s);
   app.lobby = s.players;
@@ -149,6 +220,12 @@ async function createRoom() {
 async function joinRoom(raw) {
   const code = normalizeCode(raw);
   if (code.length !== 5) { toast('El código tiene 5 letras.', 'bad'); return; }
+  app.cloudError = null;
+  if (FB && netMode() === 'cloud') {
+    // Primero buscamos la sala en la nube; si no existe (o no hay acceso), probamos la conexión directa.
+    const r = await joinRoomCloud(code);
+    if (r === 'ok' || r === 'error') return;
+  }
   const s = new ClientSession({ id: app.me.id, name: app.me.name, color: app.me.color });
   bindSession(s);
   app.lobby = [];
@@ -160,7 +237,8 @@ async function joinRoom(raw) {
   } catch (e) {
     s.leave();
     app.session = null;
-    toast(e.message || 'No se pudo entrar en la sala.', 'bad', 5000);
+    toast(app.cloudError || e.message || 'No se pudo entrar en la sala.', 'bad', 6000);
+    app.cloudError = null;
     showMenu();
   }
 }
@@ -168,7 +246,10 @@ async function joinRoom(raw) {
 async function leaveToMenu(force = false) {
   if (!force && app.screen === 'game' && app.state?.phase === 'playing') {
     const ok = await confirmModal('Salir de la partida', app.session?.mode === 'host'
-      ? 'Eres el anfitrión: si sales, la partida terminará para todos.' : '¿Seguro que quieres abandonar la partida?', 'Salir');
+      ? 'Eres el anfitrión: si sales, la partida terminará para todos.'
+      : app.session?.mode === 'fb'
+        ? 'La partida seguirá sin ti y la IA jugará por tu tributo. Puedes volver cuando quieras con el mismo código.'
+        : '¿Seguro que quieres abandonar la partida?', 'Salir');
     if (!ok) return;
   }
   if (app.session) app.session.leave();
@@ -179,7 +260,12 @@ async function leaveToMenu(force = false) {
   if (app.board) { app.board.highlightMoves([], () => {}); }
   document.body.classList.remove('is-night');
   hideNetBanner();
-  if (params.has('sala')) history.replaceState(null, '', location.pathname);
+  if (new URLSearchParams(location.search).has('sala')) {
+    const u = new URL(location.href); u.searchParams.delete('sala'); history.replaceState(null, '', u);
+  }
+  setConnDot(null);
+  clearInterval(app.presenceTimer);
+  if (app.hud) { app.hud = null; hudRoot.innerHTML = ''; }
   showMenu();
 }
 
@@ -195,8 +281,23 @@ function onNetStatus(st) {
     case 'reconnecting': showNetBanner(st.attempt ? `Conexión perdida con el anfitrión. Reintentando (${st.attempt}/8)…` : 'Conexión perdida con el anfitrión. Reintentando…'); break;
     case 'reconnected': hideNetBanner(); toast('Reconectado con el anfitrión', 'good'); break;
     case 'broker-lost': toast('Se perdió el servidor de emparejamiento; las conexiones abiertas siguen activas.', 'info', 5000); break;
+    case 'resynced': toast('Te reconectaste: la partida está al día', 'good', 3000); break;
+    case 'rejoined-room': toast('Has vuelto a la sala ' + (app.session?.code || ''), 'good', 3000); break;
+    case 'autoplay-back': toast('Has recuperado el control de tu tributo', 'good', 3500); break;
+    case 'queued': toast('Sin conexión: tu jugada se enviará al reconectar', 'info', 3500); break;
+    case 'conn': setConnDot(st.level); break;
     default:
   }
+}
+const connDot = document.getElementById('net-dot');
+function setConnDot(level) {
+  if (!connDot) return;
+  if (!level) { connDot.hidden = true; return; }
+  connDot.hidden = false;
+  connDot.dataset.level = level;
+  const txt = { ok: 'Conectado', flaky: 'Reconectando…', down: 'Sin conexión' }[level] || '';
+  connDot.title = txt; connDot.setAttribute('aria-label', 'Conexión: ' + txt);
+  connDot.querySelector('.net-dot-txt').textContent = level === 'ok' ? '' : txt;
 }
 function showNetBanner(text) { netBanner.hidden = false; netBanner.textContent = text; }
 function hideNetBanner() { netBanner.hidden = true; }
@@ -228,6 +329,15 @@ function finishEnter(state) {
   app.cards = new CardTable();
   app.board.setState(state);
   app.shownState = state;
+  clearInterval(app.presenceTimer);
+  if (app.session?.mode === 'fb') {
+    // «ausente hace X» y el botón «Jugar por X» se actualizan solos.
+    app.presenceTimer = setInterval(() => {
+      if (!app.hud || !app.shownState || app.busy) return;
+      if (controllableNow(app.shownState)) app.hud.renderTributes(app.shownState, hudCtx(app.shownState));
+      else refreshHud();
+    }, 10000);
+  }
 }
 
 function onStateUpdate(upd) {
@@ -271,7 +381,7 @@ async function processUpdate({ state, events = [], sync }, fast) {
   if (state.phase === 'ended') { renderHud(state); showVictory(state); return; }
   await maybeHandoff(state);
   refreshHud();
-  app.session?.animationsDone();
+  app.session?.animationsDone(app.queue.length === 0);
 }
 
 const UI_EVENTS = new Set(['dice', 'card', 'beast']);
@@ -391,13 +501,7 @@ function renderHud(state) {
   const ctrl = controllableNow(state);
   let actions = [];
   if (ctrl) { try { actions = app.engine.getAvailableActions(state) || []; } catch (e) { console.error(e); } }
-  let waitingText = cur ? `Turno de ${cur.name}…` : '';
-  if (cur?.isBot) waitingText = `${cur.name} (bot) está pensando…`;
-  else if (s?.mode === 'local' && cur) waitingText = `Turno de ${cur.name}, pasa el dispositivo`;
-  app.hud.render(state, {
-    actions, controllable: ctrl, busy: app.busy, mode: s?.mode, code: s?.mode !== 'local' ? s?.code : null,
-    lobby: app.lobby, myId: s?.mode === 'local' ? null : s?.myId, waitingText,
-  });
+  app.hud.render(state, hudCtx(state, { actions, controllable: ctrl }));
   // Avisos grandes
   const t = state.turn || {};
   if (state.phase === 'playing' && t.step === 'escape') app.hud.showBanner('¡Huye de la niebla!', 'danger');
@@ -409,6 +513,40 @@ function renderHud(state) {
   } else if (!app.busy) {
     app.board.highlightMoves([], () => {});
   }
+}
+
+function hudCtx(state, extra = {}) {
+  const s = app.session;
+  const cur = state.players[state.currentIndex];
+  let waitingText = cur ? `Turno de ${cur.name}…` : '';
+  const fbMode = s?.mode === 'fb';
+  if (cur?.isBot) waitingText = `${cur.name} (bot) está pensando…`;
+  else if (s?.mode === 'local' && cur) waitingText = `Turno de ${cur.name}, pasa el dispositivo`;
+  else if (fbMode && cur && s.autoplay?.[cur.id]) waitingText = `La IA juega por ${cur.name}…`;
+  else if (fbMode && cur && s.absentFor(cur.id) > 0) waitingText = `Esperando a ${cur.name} (ausente ${fmtAgo(s.absentFor(cur.id))})…`;
+  const ctx = {
+    actions: [], controllable: false, busy: app.busy, mode: s?.mode, code: s?.mode !== 'local' ? s?.code : null,
+    lobby: app.lobby, myId: s?.mode === 'local' ? null : s?.myId, waitingText, ...extra,
+  };
+  if (fbMode) {
+    ctx.absentText = (id) => { const ms = s.absentFor(id); return ms > 0 ? `ausente ${fmtAgo(ms)}` : null; };
+    ctx.autoplay = s.autoplay || {};
+    ctx.playFor = cur && s.canPlayFor(cur.id) ? { id: cur.id, name: cur.name, onClick: () => { s.playFor(cur.id); toast(`La IA jugará por ${cur.name} hasta que vuelva`, 'info'); } } : null;
+    ctx.canKick = (id) => s.canKick(id);
+    ctx.onKick = async (id) => {
+      const p = playerById(state, id);
+      if (await confirmModal('Expulsar jugador', `¿Expulsar a ${p?.name || 'este jugador'}? No podrá volver a la sala y la IA jugará por su tributo.`, 'Expulsar')) s.kick(id);
+    };
+  }
+  return ctx;
+}
+
+function fmtAgo(ms) {
+  const sec = Math.round(ms / 1000);
+  if (sec < 60) return `hace ${Math.max(1, sec)} s`;
+  const min = Math.round(sec / 60);
+  if (min < 60) return `hace ${min} min`;
+  return `hace ${Math.round(min / 60)} h`;
 }
 
 function refreshHud() { if (app.shownState) renderHud(app.shownState); }
@@ -445,9 +583,24 @@ async function boot() {
   app.engine = engine; app.boardFactory = boardFactory; app.supplies = supplies;
   window.__arena = app; // depuración
   document.body.classList.add('ready');
+  autoRejoin().catch((e) => console.warn('Reconexión automática:', e));
   window.addEventListener('beforeunload', (e) => {
     if (app.screen === 'game' && app.session?.mode === 'host' && app.state?.phase === 'playing') { e.preventDefault(); e.returnValue = ''; }
   });
+}
+
+/** Al abrir la página: si estaba en una sala de la nube (enlace ?sala= o última sala), vuelve a entrar. */
+async function autoRejoin() {
+  if (!FB || app.session) return;
+  const linkCode = normalizeCode(params.get('sala') || '');
+  const { probeRoom, getLastRoom } = await loadFb();
+  const candidates = [...new Set([linkCode, getLastRoom()].filter((c) => c && c.length === 5))];
+  for (const code of candidates) {
+    let info;
+    try { info = await withTimeout(probeRoom(FB, code), 8000, 'timeout'); } catch (e) { continue; }
+    if (app.session || app.screen !== 'menu') return;
+    if (info.exists && info.member && info.status !== 'ended') { await joinRoomCloud(code, { silent: true }); return; }
+  }
 }
 
 boot().catch((e) => { console.error(e); toast('Error al iniciar: ' + e.message, 'bad', 10000); });

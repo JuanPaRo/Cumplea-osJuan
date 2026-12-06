@@ -29,7 +29,7 @@ function logo() {
 /**
  * Menú inicial. handlers: { onLocal(), onHost(), onJoin(code), onRules(), onProfile(name,color) }
  */
-export function renderMenu(root, me, handlers, { joinCode = '' } = {}) {
+export function renderMenu(root, me, handlers, { joinCode = '', netMode = 'p2p', cloudAvailable = false, cloudProblem = null } = {}) {
   root.innerHTML = '';
   const name = h('input', { id: 'in-name', class: 'input', maxlength: 16, value: me.name, placeholder: 'Tu nombre', autocomplete: 'nickname',
     oninput: () => handlers.onProfile(name.value.trim() || 'Tributo', me.color) });
@@ -48,10 +48,24 @@ export function renderMenu(root, me, handlers, { joinCode = '' } = {}) {
       h('div', { class: 'mode-btn mode-join' },
         h('span', { class: 'mode-ico' }, '⌖'), h('span', { class: 'mode-title' }, 'Unirse con código'),
         h('div', { class: 'join-row' }, code, h('button', { class: 'btn btn-gold', id: 'btn-join', onclick: join }, 'Entrar')))),
+    netChooser(netMode, cloudAvailable, cloudProblem, handlers.onNetMode),
     h('div', { class: 'menu-foot' },
       h('button', { class: 'link-btn', onclick: () => handlers.onRules() }, 'Cómo se juega'),
       h('span', { class: 'muted' }, 'Puedes añadir bots en la sala.')));
   root.append(h('div', { class: 'screen menu-screen' }, logo(), card));
+}
+
+/** Selector del tipo de conexión online: nube (Firebase) o directa (PeerJS). */
+function netChooser(mode, cloudAvailable, problem, onPick) {
+  const opt = (value, title, sub, disabled) => h('label', { class: 'net-opt' + (disabled ? ' disabled' : '') },
+    h('input', { type: 'radio', name: 'net-mode', value, checked: mode === value, disabled, onchange: () => onPick && onPick(value) }),
+    h('span', {}, h('b', {}, title), h('small', { class: 'muted' }, sub)));
+  return h('details', { class: 'net-chooser', open: !cloudAvailable },
+    h('summary', {}, 'Conexión online: ', h('b', { id: 'net-mode-label' }, mode === 'cloud' ? 'sala en la nube' : 'directa entre dispositivos')),
+    h('div', { class: 'net-opts', onchange: (e) => { const l = e.currentTarget.parentElement.querySelector('#net-mode-label'); if (l && e.target.value) l.textContent = e.target.value === 'cloud' ? 'sala en la nube' : 'directa entre dispositivos'; } },
+      opt('cloud', 'Sala en la nube (recomendado)', 'La partida se guarda en el servidor: aguanta cortes, pantallas apagadas y que alguien se vaya.', !cloudAvailable),
+      opt('p2p', 'Directa entre dispositivos', 'Sin servidor. El anfitrión debe mantener la app abierta todo el rato.', false)),
+    problem ? h('p', { class: 'muted small net-warn' }, '⚠ ' + problem) : null);
 }
 
 /**
@@ -62,24 +76,26 @@ export function renderMenu(root, me, handlers, { joinCode = '' } = {}) {
 export function renderLobby(root, ctx, handlers) {
   root.innerHTML = '';
   const { mode, players } = ctx;
-  const isAdmin = mode === 'local' || mode === 'host';
-  const title = mode === 'local' ? 'Partida local' : mode === 'host' ? 'Tu sala' : 'Sala de espera';
+  const cloud = mode === 'fb';
+  const isAdmin = mode === 'local' || mode === 'host' || (cloud && ctx.isCreator);
+  const canRemove = (p) => cloud ? ctx.canRemove(p.id) : isAdmin && p.id !== ctx.myId;
+  const title = mode === 'local' ? 'Partida local' : (mode === 'host' || (cloud && ctx.isCreator)) ? 'Tu sala' : 'Sala de espera';
 
   const list = h('ul', { class: 'lobby-list' });
   players.forEach((p) => {
     list.append(h('li', { class: 'lobby-row' + (p.connected === false ? ' off' : '') },
       h('span', { class: 'trib-dot', style: { background: p.color } }),
       h('span', { class: 'lobby-name' }, p.name),
-      p.isHost ? h('span', { class: 'tag tag-gold' }, 'anfitrión') : null,
+      p.isHost ? h('span', { class: 'tag tag-gold' }, cloud ? 'creador' : 'anfitrión') : null,
       p.isBot ? h('span', { class: 'tag' }, 'bot') : null,
       p.id === ctx.myId ? h('span', { class: 'tag tag-gold' }, 'tú') : null,
       p.connected === false ? h('span', { class: 'tag tag-red' }, 'sin conexión') : null,
-      isAdmin && p.id !== ctx.myId ? h('button', { class: 'icon-btn small', title: 'Quitar', 'aria-label': `Quitar a ${p.name}`, onclick: () => handlers.onRemove(p.id) }, '✕') : null));
+      canRemove(p) ? h('button', { class: 'icon-btn small', title: 'Quitar', 'aria-label': `Quitar a ${p.name}`, onclick: () => handlers.onRemove(p.id) }, '✕') : null));
   });
 
   const full = players.length >= 12;
   const tools = h('div', { class: 'lobby-tools' });
-  if (isAdmin) tools.append(h('button', { class: 'btn', id: 'btn-add-bot', disabled: full, onclick: () => handlers.onAddBot() }, '+ Añadir bot'));
+  if (isAdmin || cloud) tools.append(h('button', { class: 'btn', id: 'btn-add-bot', disabled: full, onclick: () => handlers.onAddBot() }, '+ Añadir bot'));
   if (mode === 'local') {
     let col = firstFreeColor(players.map((p) => p.color));
     const nm = h('input', { class: 'input', maxlength: 16, placeholder: 'Nombre', value: '' });
@@ -102,6 +118,18 @@ export function renderLobby(root, ctx, handlers) {
       h('p', { class: 'muted small' }, ctx.online
         ? 'Comparte el código: tus amigos lo escriben en «Unirse con código».'
         : 'Sin conexión al servidor de emparejamiento: la sala solo es accesible desde otras pestañas de este navegador.'));
+  } else if (cloud && ctx.code) {
+    const u = new URL(location.href);
+    u.searchParams.set('sala', ctx.code);
+    u.searchParams.delete('board');
+    const url = u.toString();
+    codeBox = h('div', { class: 'code-box' },
+      h('div', { class: 'muted' }, 'Código de sala'),
+      h('div', { class: 'code-big', id: 'room-code' }, ctx.code.split('').map((c) => h('span', {}, c))),
+      h('div', { class: 'code-actions' },
+        h('button', { class: 'btn small', onclick: () => handlers.onCopy(ctx.code) }, 'Copiar código'),
+        h('button', { class: 'btn small btn-gold', id: 'btn-invite', onclick: () => handlers.onShare(url, ctx.code) }, navigator.share ? 'Compartir invitación' : 'Copiar enlace de invitación')),
+      h('p', { class: 'muted small' }, 'Sala guardada en la nube: aunque alguien cierre la app o mire otra cosa, la partida sigue y puede volver con el mismo código.'));
   } else if (mode === 'client') {
     codeBox = h('div', { class: 'code-box' }, h('div', { class: 'muted' }, 'Conectado a la sala'),
       h('div', { class: 'code-big' }, (ctx.code || '').split('').map((c) => h('span', {}, c))));
@@ -110,7 +138,7 @@ export function renderLobby(root, ctx, handlers) {
   const start = isAdmin
     ? h('button', { class: 'btn btn-gold btn-big', id: 'btn-start', disabled: players.length < 2, onclick: () => handlers.onStart() },
       players.length < 2 ? 'Faltan jugadores (mín. 2)' : 'Empezar partida')
-    : h('div', { class: 'turn-wait' }, h('span', { class: 'spinner' }), 'Esperando a que el anfitrión empiece…');
+    : h('div', { class: 'turn-wait' }, h('span', { class: 'spinner' }), cloud ? 'Esperando a que el creador de la sala empiece…' : 'Esperando a que el anfitrión empiece…');
 
   root.append(h('div', { class: 'screen lobby-screen' },
     h('section', { class: 'menu-card lobby-card' },
